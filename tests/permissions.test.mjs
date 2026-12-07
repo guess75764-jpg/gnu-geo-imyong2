@@ -58,7 +58,7 @@ test('권한 규칙 전체 흐름', async (t) => {
     const up = await A.c.storage.from('plans').upload(imgPath, png);
     assert.ifError(up.error);
     const { error } = await A.c.from('submissions').insert({
-      id: sid, kind: 'lesson', school_level: 'high', subject: '한국지리', unit: 3,
+      id: sid, kind: 'lesson', school_level: 'high', subject: '한국지리 탐구', unit: '3-1',
       youtube_url: 'https://youtu.be/dQw4w9WgXcQ', plan_images: [imgPath],
     });
     assert.ifError(error);
@@ -68,7 +68,7 @@ test('권한 규칙 전체 흐름', async (t) => {
 
   await t.test('수업 실연인데 단원이 없으면 저장되지 않는다', async () => {
     const { error } = await A.c.from('submissions').insert({
-      kind: 'lesson', school_level: 'high', subject: '한국지리', youtube_url: 'https://youtu.be/dQw4w9WgXcQ',
+      kind: 'lesson', school_level: 'high', subject: '한국지리 탐구', youtube_url: 'https://youtu.be/dQw4w9WgXcQ',
     });
     assert.ok(error);
   });

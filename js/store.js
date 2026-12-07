@@ -81,6 +81,20 @@ export function describeSubmission(s) {
   return `면접 레시피 ${s.recipe_page}쪽`;
 }
 
+// curriculum.js 에서 과목의 단원(영역·성취기준) 목록 찾기
+export function unitsOf(subject) {
+  return (window.CURRICULUM || {})[subject] || null;
+}
+
+// "4-1" 같은 단원 번호로 영역 이름과 성취기준 찾기 (없으면 null)
+export function findStandard(subject, unit) {
+  for (const area of unitsOf(subject) || []) {
+    const item = area.items.find(([no]) => no === String(unit).trim());
+    if (item) return { area: `${area.no}. ${area.title}`, no: item[0], code: item[1], text: item[2] };
+  }
+  return null;
+}
+
 // 저장소의 사진·파일을 잠깐 열 수 있는 주소 만들기 (1시간 유효)
 export async function signedUrls(bucket, paths) {
   if (!paths.length) return {};

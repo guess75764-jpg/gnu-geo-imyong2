@@ -143,6 +143,8 @@ legend { font-weight: 700; font-size: 1.05rem; margin-bottom: .5rem; display: fl
 .choice input:focus-visible + span { outline: 2px solid #9cc0e2; }
 
 .yt-preview { margin-top: .5rem; }
+.standard-box { margin-top: .6rem; padding: .7rem .9rem; background: var(--primary-soft); border-radius: 10px; font-size: .9rem; line-height: 1.6; }
+.standard-line { margin: .35rem 0; padding: .55rem .8rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: .92rem; }
 .yt-ok { display: flex; align-items: center; gap: .75rem; color: var(--ok); font-weight: 600; }
 .yt-ok img { width: 120px; border-radius: 8px; }
 .previews { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }

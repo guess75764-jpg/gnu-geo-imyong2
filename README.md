@@ -12,13 +12,14 @@
 |---|---|
 | `index.html` | 사이트 뼈대 |
 | `config.js` | Supabase 주소·공개 키, 사이트 제목, 과목 목록 (**운영자가 고치는 파일**) |
+| `curriculum.js` | 과목별 단원 목록: 2022 개정 사회과 교육과정(교육부 고시 제2022-33호 [별책 7])의 영역·성취기준. "4-1" = 4번째 영역의 1번째 성취기준 |
 | `css/style.css` | 디자인 |
 | `js/app.js` | 화면 이동(라우터), 상단 메뉴, 로그인 상태 |
 | `js/store.js` | Supabase 연결, 회원 목록, 피드백 상태 계산 |
 | `js/util.js` | 유튜브 링크 해석, 날짜, 알림, 사진 줄이기 등 |
 | `js/pages/*.js` | 화면별 코드 (로그인, 홈, 영상, 문제·공지, 관리자, 내 정보, 가이드) |
 | `vendor/supabase.js` | supabase-js 2.x 브라우저용 파일 (인터넷 CDN 없이 동작하도록 포함) |
-| `supabase/migrations/…_init.sql` | 데이터베이스 표·권한 규칙·파일 저장소 설정 (Supabase SQL Editor에서 한 번 실행) |
+| `supabase/migrations/*.sql` | 데이터베이스 표·권한 규칙·파일 저장소 설정. 날짜 순서대로 Supabase SQL Editor에서 실행 (`…_init.sql`은 처음 한 번만) |
 | `tests/permissions.test.mjs` | 권한 규칙 자동 테스트 |
 
 빌드 과정이 없는 정적 사이트라서 GitHub Pages에 파일을 그대로 올리면 동작한다.

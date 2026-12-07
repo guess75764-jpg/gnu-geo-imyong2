@@ -5,7 +5,7 @@ import {
 } from '../util.js';
 import {
   sb, state, config, myId, isAdmin, nameOf, admins, go, statusOf,
-  KIND_LABEL, describeSubmission, signedUrls, removeFiles,
+  KIND_LABEL, describeSubmission, signedUrls, removeFiles, unitsOf, findStandard,
 } from '../store.js';
 
 const SELECT = '*, submission_viewers(viewer_id), feedbacks(id, author_id, youtube_url, by_admin, created_at)';
@@ -140,7 +140,6 @@ const pickedViewers = (root) => $$('input[name=viewer]:checked', root).map((i) =
 // 영상 올리기
 // ---------------------------------------------------------------------
 export async function create(view) {
-  const units = Array.from({ length: config.maxUnit || 12 }, (_, i) => i + 1);
   view.innerHTML = `
     <div class="page-head"><h1>내 영상 올리기</h1></div>
     <form class="card form" id="video-form" novalidate>
@@ -158,15 +157,15 @@ export async function create(view) {
           <label class="choice"><input type="radio" name="school_level" value="middle"><span>중학교</span></label>
           <label class="choice"><input type="radio" name="school_level" value="high"><span>고등학교</span></label>
         </div>
-        <div class="grid-2">
-          <label>과목
-            <select name="subject_select"><option value="">학교급을 먼저 고르세요</option></select>
-          </label>
-          <label>단원
-            <select name="unit"><option value="">선택</option>${units.map((u) => `<option value="${u}">${u}단원</option>`).join('')}</select>
-          </label>
-        </div>
+        <label>과목
+          <select name="subject_select"><option value="">학교급을 먼저 고르세요</option></select>
+        </label>
         <label class="subject-custom" hidden>과목 직접 입력<input name="subject_custom" maxlength="40" placeholder="예: 사회②"></label>
+        <label class="unit-select">단원 <span class="muted">(교육과정 영역-성취기준 번호)</span>
+          <select name="unit_select"><option value="">과목을 먼저 고르세요</option></select>
+        </label>
+        <label class="unit-custom" hidden>단원 직접 입력<input name="unit_custom" maxlength="40" placeholder="예: 4-1  또는  4-1, 4-2"></label>
+        <div class="standard-box" hidden></div>
       </fieldset>
 
       <fieldset class="only-interview" hidden>
@@ -226,6 +225,28 @@ export async function create(view) {
     $('.step-memo', form).textContent = kind === 'interview' ? '5' : '6';
     $('.plan-upload', form).hidden = form.with_plan.value !== 'yes';
     $('.subject-custom', form).hidden = field('subject_select').value !== '__custom';
+    // 단원 목록이 없는 과목(직접 입력)이면 단원도 직접 입력
+    const hasList = Boolean(unitsOf(currentSubject()));
+    $('.unit-select', form).hidden = !hasList;
+    $('.unit-custom', form).hidden = hasList && field('unit_select').value !== '__custom';
+    const std = hasList ? findStandard(currentSubject(), field('unit_select').value) : null;
+    const box = $('.standard-box', form);
+    box.hidden = !std;
+    box.innerHTML = std ? `<b>${esc(std.area)}</b><br>[${esc(std.code)}] ${esc(std.text)}` : '';
+  };
+
+  const currentSubject = () => (field('subject_select').value === '__custom'
+    ? field('subject_custom').value.trim() : field('subject_select').value);
+
+  // 과목을 고르면 그 과목의 영역(묶음)과 성취기준(4-1, 4-2 …)을 단원 목록으로 보여 줌
+  const fillUnits = () => {
+    const areas = unitsOf(currentSubject());
+    const cut = (t) => (t.length > 34 ? `${t.slice(0, 34)}…` : t);
+    field('unit_select').innerHTML = !areas ? '<option value="">과목을 먼저 고르세요</option>'
+      : `<option value="">단원 선택</option>${areas.map((a) => `
+          <optgroup label="${a.no}. ${esc(a.title)}">${a.items.map(([no, , text]) =>
+            `<option value="${no}">${no}. ${esc(cut(text))}</option>`).join('')}</optgroup>`).join('')}
+         <option value="__custom">직접 입력 (예: 4-1, 4-2)</option>`;
   };
 
   form.addEventListener('change', (e) => {
@@ -233,7 +254,9 @@ export async function create(view) {
       const list = config.subjects?.[e.target.value] || [];
       field('subject_select').innerHTML = `<option value="">과목 선택</option>${list.map((s) =>
         `<option>${esc(s)}</option>`).join('')}<option value="__custom">기타 (직접 입력)</option>`;
+      fillUnits();
     }
+    if (e.target.name === 'subject_select') fillUnits();
     refresh();
   });
 
@@ -268,7 +291,8 @@ export async function create(view) {
       row.school_level = form.school_level.value;
       row.subject = field('subject_select').value === '__custom'
         ? field('subject_custom').value.trim() : field('subject_select').value;
-      row.unit = Number(field('unit').value) || null;
+      const pickedUnit = field('unit_select').value;
+      row.unit = unitsOf(row.subject) && pickedUnit !== '__custom' ? pickedUnit : field('unit_custom').value.trim();
       if (!row.school_level) return fail('중학교인지 고등학교인지 골라 주세요.');
       if (!row.subject) return fail('과목을 골라 주세요.');
       if (!row.unit) return fail('단원을 골라 주세요.');
@@ -332,12 +356,14 @@ export async function detail(view, { params, rerender }) {
   const canDelete = isOwner || isAdmin();
   const feedbacks = [...s.feedbacks].sort((a, b) => (b.by_admin - a.by_admin) || a.created_at.localeCompare(b.created_at));
   const urls = await signedUrls('plans', s.plan_images).catch(() => ({}));
+  const std = s.kind === 'lesson' ? findStandard(s.subject, s.unit) : null;
 
   view.innerHTML = `
     <a class="back" href="#/videos">‹ 영상 목록</a>
     <div class="detail-head">
       <span class="kind-badge ${s.kind}">${KIND_LABEL[s.kind]}</span>
       <h1>${esc(describeSubmission(s))}</h1>
+      ${std ? `<p class="standard-line"><b>${esc(std.area)}</b> · [${esc(std.code)}] ${esc(std.text)}</p>` : ''}
       <p class="muted">${esc(nameOf(s.owner_id))} · ${fmtDate(s.created_at)}</p>
     </div>
 
