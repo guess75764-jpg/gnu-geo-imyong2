@@ -3,11 +3,11 @@
 // =====================================================================
 window.APP_CONFIG = {
   // ① Supabase 프로젝트 주소 (Project URL) — 예: 'https://abcdefgh.supabase.co'
-  supabaseUrl: 'https://여기에-프로젝트-주소.supabase.co',
+  supabaseUrl: 'https://oggttnjkoypjjohemumr.supabase.co',
 
   // ② Supabase 공개 키 (Publishable key, sb_publishable_ 로 시작) 또는 예전 이름의 anon public 키
   //    ※ 이 키는 누구에게 보여도 괜찮은 '공개용' 키입니다. Secret key(비밀 키)는 절대 넣지 마세요.
-  supabaseKey: '여기에-공개-키',
+  supabaseKey: 'sb_publishable_zHuDOn47cxrFgGZheyBD5g_ck8__X-9',
 
   // 사이트 제목
   siteTitle: '경상대 지리 중등 임용 2차',
