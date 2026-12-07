@@ -1,6 +1,6 @@
 // 내 정보: 이름 바꾸기 · 비밀번호 바꾸기 · 로그아웃
 import { $, esc, toast, showError, withBusy, friendlyError } from '../util.js';
-import { sb, state, loadMembers } from '../store.js';
+import { sb, state, loadMembers, ROLE_LABEL } from '../store.js';
 
 export async function page(view, { rerender }) {
   view.innerHTML = `
@@ -8,7 +8,7 @@ export async function page(view, { rerender }) {
     <div class="grid-2 top">
       <form class="card form" id="name-form">
         <h2>이름</h2>
-        <p class="muted">이메일: ${esc(state.session.user.email)} · ${state.me.role === 'admin' ? '관리자' : '학생'}</p>
+        <p class="muted">이메일: ${esc(state.session.user.email)} · ${ROLE_LABEL[state.me.role] || state.me.role}</p>
         <label>다른 회원에게 보이는 이름<input name="name" maxlength="30" required value="${esc(state.me.name)}"></label>
         <div class="form-actions"><button class="btn primary" type="submit">이름 저장</button></div>
       </form>

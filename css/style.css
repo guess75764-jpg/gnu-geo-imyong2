@@ -333,6 +333,16 @@ details:last-child { border-bottom: 0; }
 summary { cursor: pointer; font-weight: 600; }
 details p { margin: .5rem 0 .25rem; color: #3e4c59; }
 .admin-guide { border-left: 4px solid var(--primary); }
+/* 공지 확인 현황 (관리자) */
+.read-count { display: inline-block; font-size: .8rem; font-weight: 700; color: var(--primary); background: var(--primary-soft); border-radius: 999px; padding: .05rem .5rem; margin-right: .35rem; }
+.read-status h2 .only-admin { font-size: .8rem; font-weight: 500; margin-left: .35rem; }
+.read-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.read-cols h3 { font-size: 1rem; margin: .5rem 0 .25rem; }
+.read-list { list-style: none; margin: 0; padding: 0; }
+.read-list li { display: flex; justify-content: space-between; gap: .75rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.read-list li:last-child { border-bottom: 0; }
+.read-list .muted { font-size: .85rem; white-space: nowrap; }
+@media (max-width: 640px) { .read-cols { grid-template-columns: 1fr; } }
 .guide-tabs a { display: inline-flex; align-items: center; gap: .4rem; }
 .must-badge { font-size: .72rem; font-weight: 800; color: #fff; background: var(--danger); padding: .12rem .5rem; border-radius: 999px; }
 .must-read { background: #fff4f2; border: 2px solid var(--danger); border-radius: var(--radius); padding: 1rem 1.1rem; margin-bottom: 1rem; }

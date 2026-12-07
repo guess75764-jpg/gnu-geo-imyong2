@@ -1,6 +1,6 @@
 // 공지사항·자료(관리자만 작성) 와 임용 2차 문제(회원 누구나 작성)
 import { $, esc, linkify, fmtDate, isNew, toast, showError, withBusy, storageName, fileSize, isImageName, shrinkImage } from '../util.js';
-import { sb, myId, isAdmin, nameOf, go, CATEGORY_LABEL, markNoticesSeen, removeFiles } from '../store.js';
+import { sb, state, myId, isAdmin, nameOf, go, CATEGORY_LABEL, markNoticesSeen, removeFiles } from '../store.js';
 
 const MAX_FILE = 50 * 1024 * 1024; // Supabase 무료 요금제의 파일 1개 최대 크기
 
@@ -63,10 +63,67 @@ async function uploadFiles(form, folder) {
 // =====================================================================
 // 공지사항·자료
 // =====================================================================
+
+// 공지 확인 기록 — 관리자만 볼 수 있어요 (데이터베이스 규칙이 막아 줌)
+// 확인 대상 = 공지를 올린 사람을 뺀 지금 회원 전체
+const readTargets = (n) => state.members.filter((m) => m.id !== n.author_id);
+
+async function loadReads(noticeId) {
+  let q = sb.from('notice_reads').select('notice_id, user_id, read_at');
+  if (noticeId) q = q.eq('notice_id', noticeId);
+  const { data, error } = await q;
+  return error ? null : data; // 새 SQL을 아직 실행하지 않았으면 null
+}
+
+// 공지별 "확인 3/10" 표시 (관리자 목록용)
+export async function readCounts(notices) {
+  const reads = await loadReads();
+  if (!reads) return new Map();
+  return new Map(notices.map((n) => {
+    const targets = new Set(readTargets(n).map((m) => m.id));
+    const done = reads.filter((r) => r.notice_id === n.id && targets.has(r.user_id)).length;
+    return [n.id, `<span class="read-count" title="확인한 회원 / 전체 회원">👀 확인 ${done}/${targets.size}</span>`];
+  }));
+}
+
+async function readStatusHtml(n) {
+  const reads = await loadReads(n.id);
+  if (!reads) {
+    return `<section class="card read-status"><h2>👀 확인 현황</h2>
+      <p class="muted">확인 현황을 보려면 Supabase SQL Editor에서 <code>20261209000000_notice_reads.sql</code>을 한 번 실행해야 해요.</p></section>`;
+  }
+  const readAt = new Map(reads.map((r) => [r.user_id, r.read_at]));
+  const targets = readTargets(n);
+  const done = targets.filter((m) => readAt.has(m.id))
+    .sort((a, b) => new Date(readAt.get(a.id)) - new Date(readAt.get(b.id)));
+  const notYet = targets.filter((m) => !readAt.has(m.id));
+  const who = (m) => `${esc(m.name)}${m.role === 'admin' ? ' <span class="tag admin">관리자</span>' : ''}`;
+  return `
+    <section class="card read-status">
+      <h2>👀 확인 현황 <span class="muted only-admin">관리자만 보여요</span></h2>
+      <p><b>${done.length}</b>명 확인 · 전체 ${targets.length}명</p>
+      <div class="read-cols">
+        <div>
+          <h3>✅ 확인함 (${done.length})</h3>
+          ${done.length ? `<ul class="read-list">${done.map((m) =>
+            `<li><span>${who(m)}</span><span class="muted">${fmtDate(readAt.get(m.id))}</span></li>`).join('')}</ul>`
+            : '<p class="muted">아직 없어요.</p>'}
+        </div>
+        <div>
+          <h3>⏳ 아직 안 봄 (${notYet.length})</h3>
+          ${notYet.length ? `<ul class="read-list">${notYet.map((m) => `<li><span>${who(m)}</span></li>`).join('')}</ul>`
+            : '<p class="muted">모두 확인했어요! 🎉</p>'}
+        </div>
+      </div>
+      <p class="muted tiny">회원이 이 공지를 처음 열어 본 시각이에요. 첨부파일을 내려받았는지까지는 알 수 없어요.${n.author_id ? ` 공지를 올린 사람(${esc(nameOf(n.author_id))})은 빠져요.` : ''}</p>
+    </section>`;
+}
+
 export async function noticeList(view) {
   const { data, error } = await sb.from('notices').select('id, title, body, files, created_at, author_id')
     .order('created_at', { ascending: false });
   if (error) throw error;
+  const counts = isAdmin() ? await readCounts(data) : new Map();
   markNoticesSeen();
   document.querySelector('#nav .dot')?.remove();
   view.innerHTML = `
@@ -78,7 +135,7 @@ export async function noticeList(view) {
       <a class="post-row" href="#/notices/${n.id}">
         <div class="post-title">${isNew(n.created_at) ? '<span class="tag new">NEW</span>' : ''}${esc(n.title)}
           ${n.files.length ? `<span class="muted">📎${n.files.length}</span>` : ''}</div>
-        <div class="muted">${fmtDate(n.created_at)}</div>
+        <div class="muted">${counts.get(n.id) || ''} ${fmtDate(n.created_at)}</div>
       </a>`).join('')}</div>`
       : '<div class="card empty">아직 공지가 없어요.</div>'}`;
 }
@@ -90,6 +147,9 @@ export async function noticeDetail(view, { params }) {
     view.innerHTML = '<div class="card narrow"><h1>공지를 찾을 수 없어요</h1><a class="btn" href="#/notices">목록으로</a></div>';
     return;
   }
+  // 이 공지를 열어 봤다고 기록 (실패해도 공지는 그대로 보여요)
+  const marking = Promise.resolve(sb.rpc('mark_notice_read', { p_notice: n.id })).catch(() => {});
+  if (isAdmin()) await marking;
   view.innerHTML = `
     <a class="back" href="#/notices">‹ 공지사항·자료</a>
     <article class="card post">
@@ -98,7 +158,8 @@ export async function noticeDetail(view, { params }) {
       ${n.body ? `<div class="post-body">${linkify(n.body)}</div>` : ''}
       ${await attachmentsHtml(n.files)}
       ${isAdmin() ? '<div class="form-actions"><button class="btn danger-outline small" id="delete-post">공지 지우기</button></div>' : ''}
-    </article>`;
+    </article>
+    ${isAdmin() ? await readStatusHtml(n) : ''}`;
   if (isAdmin()) {
     $('#delete-post', view).onclick = (e) => {
       if (!confirm('이 공지와 첨부파일을 지울까요?')) return;

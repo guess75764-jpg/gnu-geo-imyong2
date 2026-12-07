@@ -1,7 +1,7 @@
 // 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기
 import { $, $$, esc, fmtDate, toast, showError, withBusy } from '../util.js';
-import { sb, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles } from '../store.js';
-import { noticeFormHtml, bindNoticeForm } from './board.js';
+import { sb, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL } from '../store.js';
+import { noticeFormHtml, bindNoticeForm, readCounts } from './board.js';
 
 const TABS = [
   ['members', '회원 관리'],
@@ -29,7 +29,7 @@ async function members(body, { rerender }) {
   if (error) throw error;
   const adminCount = data.filter((m) => m.role === 'admin').length;
   body.innerHTML = `
-    <p class="muted">전체 <b>${data.length}</b>명 (관리자 ${adminCount}명 · 학생 ${data.length - adminCount}명) — 가입한 순서대로 보여요.</p>
+    <p class="muted">전체 <b>${data.length}</b>명 (관리자 ${adminCount}명 · ${ROLE_LABEL.student} ${data.length - adminCount}명) — 가입한 순서대로 보여요.</p>
     <div id="temp-pw"></div>
     <div class="table-wrap">
       <table class="table">
@@ -40,7 +40,7 @@ async function members(body, { rerender }) {
             <td data-label="이메일">${esc(m.email)}</td>
             <td data-label="가입일">${fmtDate(m.created_at)}</td>
             <td data-label="마지막 로그인">${m.last_sign_in_at ? fmtDate(m.last_sign_in_at) : '-'}</td>
-            <td data-label="역할">${m.role === 'admin' ? '<span class="tag admin">관리자</span>' : '학생'}</td>
+            <td data-label="역할">${m.role === 'admin' ? `<span class="tag admin">${ROLE_LABEL.admin}</span>` : ROLE_LABEL.student}</td>
             <td data-label="관리" class="actions">${m.id === myId() ? '' : `
               <button class="btn small" data-act="role" data-id="${m.id}" data-name="${esc(m.name)}" data-role="${m.role}">
                 ${m.role === 'admin' ? '관리자 해제' : '관리자로 지정'}</button>
@@ -167,8 +167,9 @@ async function videos(body, { query }) {
 // 공지·자료 올리기
 // ---------------------------------------------------------------------
 async function notices(body) {
-  const { data, error } = await sb.from('notices').select('id, title, files, created_at').order('created_at', { ascending: false });
+  const { data, error } = await sb.from('notices').select('id, title, files, created_at, author_id').order('created_at', { ascending: false });
   if (error) throw error;
+  const counts = await readCounts(data);
   body.innerHTML = `
     <p class="muted">여기에 올린 자료는 <b>공지사항</b>으로 등록되고, 모든 회원의 홈 화면에 표시돼요. (관리자만 올릴 수 있어요)</p>
     ${noticeFormHtml()}
@@ -176,9 +177,9 @@ async function notices(body) {
       <h2>올린 공지 (${data.length})</h2>
       ${data.length ? `<ul class="simple-list">${data.map((n) => `
         <li><a href="#/notices/${n.id}">${esc(n.title)}${n.files.length ? ` <span class="muted">📎${n.files.length}</span>` : ''}</a>
-        <span class="muted">${fmtDate(n.created_at, false)}</span></li>`).join('')}</ul>`
+        <span class="muted">${counts.get(n.id) || ''} ${fmtDate(n.created_at, false)}</span></li>`).join('')}</ul>`
         : '<p class="empty">아직 공지가 없어요.</p>'}
-      <p class="muted tiny">공지를 지우려면 공지를 눌러 들어간 뒤 "공지 지우기"를 누르세요.</p>
+      <p class="muted tiny">공지를 눌러 들어가면 <b>누가 확인했는지</b> 볼 수 있어요. 공지를 지우려면 들어가서 "공지 지우기"를 누르세요.</p>
     </section>`;
   bindNoticeForm($('#notice-form', body), (id) => go(`/notices/${id}`));
 }

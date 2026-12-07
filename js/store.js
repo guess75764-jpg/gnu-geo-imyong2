@@ -33,6 +33,8 @@ export const myId = () => state.session?.user?.id;
 export const isAdmin = () => state.me?.role === 'admin';
 export const nameOf = (id) => state.byId.get(id)?.name ?? '(탈퇴한 회원)';
 export const admins = () => state.members.filter((m) => m.role === 'admin');
+// 화면에 보이는 역할 이름 (데이터베이스 값은 admin / student 그대로)
+export const ROLE_LABEL = { admin: '관리자', student: '교사(진)' };
 
 // 화면 이동
 export function go(path) {
