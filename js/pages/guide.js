@@ -1,36 +1,72 @@
 // 이용 가이드 (로그인 없이도 볼 수 있어요)
+// 탭 2개: 내 영상 올리는 법(upload) / 영상 피드백 하는 법(feedback, 관리자 필독)
+// OBS 메뉴 이름은 OBS Studio 33 한국어 화면 기준 (obs-studio 저장소의 ko-KR 번역 파일에서 확인)
 import { $$ } from '../util.js';
 import { state, isAdmin } from '../store.js';
+
+const TABS = [
+  ['upload', '🎬 내 영상 올리는 법', ''],
+  ['feedback', '🎙️ 영상 피드백 하는 법', '<span class="must-badge">관리자 필독!</span>'],
+];
 
 const step = (n, title, body) => `
   <li class="g-step"><span class="g-num">${n}</span><div><b>${title}</b>${body ? `<div class="g-body">${body}</div>` : ''}</div></li>`;
 
-export async function page(view) {
+const ui = (text) => `<span class="ui">${text}</span>`;
+
+const toc = (items) => `
+  <nav class="toc card">
+    <b>목차</b>
+    ${items.filter(Boolean).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}
+  </nav>`;
+
+export async function page(view, ctx = {}) {
+  const tab = TABS.some(([k]) => k === ctx.params?.tab) ? ctx.params.tab : 'upload';
   const loggedIn = Boolean(state.session);
   view.innerHTML = `
     <div class="page-head"><h1>📘 이용 가이드</h1></div>
-    <nav class="toc card">
-      <b>목차</b>
-      <a href="#g-signup">1. 회원가입하기</a>
-      <a href="#g-youtube">2. 유튜브에 '일부 공개'로 영상 올리기</a>
-      <a href="#g-link">3. 유튜브 영상 링크 복사하기</a>
-      <a href="#g-upload">4. 사이트에 내 영상 올리기</a>
-      <a href="#g-feedback">5. 피드백 확인하기 · 피드백 해 주기</a>
-      <a href="#g-problem">6. 문제 올리기 · 공지 보기</a>
-      <a href="#g-faq">7. 자주 묻는 질문</a>
-      ${isAdmin() ? '<a href="#g-admin">8. 관리자용 안내</a>' : ''}
-    </nav>
+    <nav class="tabs guide-tabs">${TABS.map(([k, label, extra]) =>
+      `<a class="${k === tab ? 'on' : ''}" href="#/guide/${k}">${label}${extra}</a>`).join('')}</nav>
+    ${tab === 'feedback' ? feedbackTab() : uploadTab()}
+    ${loggedIn ? '' : '<div class="center"><a class="btn primary" href="#/signup">회원가입하러 가기</a> <a class="btn" href="#/login">로그인</a></div>'}`;
+
+  // 쪽 안의 목차 링크(#g-…, #f-…): 주소창의 화면 이동(#/...)과 겹치지 않도록 스크롤로 처리
+  $$('a[href^="#"]:not([href^="#/"])', view).forEach((a) => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+  // 다른 탭에서 특정 칸으로 바로 오는 링크 (예: #/guide/upload?s=g-youtube)
+  const jump = ctx.query?.get?.('s');
+  if (jump) document.getElementById(jump)?.scrollIntoView({ block: 'start' });
+}
+
+/* ------------------------------------------------------------------ */
+/* 탭 1. 내 영상 올리는 법                                              */
+/* ------------------------------------------------------------------ */
+function uploadTab() {
+  return `
+    ${toc([
+      ['g-signup', '1. 회원가입하기'],
+      ['g-youtube', "2. 유튜브에 '일부 공개'로 영상 올리기"],
+      ['g-link', '3. 유튜브 영상 링크 복사하기'],
+      ['g-upload', '4. 사이트에 내 영상 올리기'],
+      ['g-feedback', '5. 내 영상의 피드백 확인하기'],
+      ['g-problem', '6. 문제 올리기 · 공지 보기'],
+      ['g-faq', '7. 자주 묻는 질문'],
+    ])}
 
     <section class="card guide" id="g-signup">
       <h2>1. 회원가입하기</h2>
       <ol class="g-steps">
-        ${step(1, '사이트 주소로 들어가서 위쪽의 <span class="ui">회원가입</span>을 눌러요.')}
+        ${step(1, `사이트 주소로 들어가서 위쪽의 ${ui('회원가입')}을 눌러요.`)}
         ${step(2, '이름 · 이메일 · 비밀번호를 적어요.', '이름은 다른 회원에게 보이는 이름이니 <b>실명</b>으로 적어 주세요. 비밀번호는 6자 이상이에요.')}
-        ${step(3, '<span class="ui">가입하기</span>를 누르면 바로 로그인돼요.')}
+        ${step(3, `${ui('가입하기')}를 누르면 바로 로그인돼요.`)}
       </ol>
       <div class="tip">💡 <b>휴대폰 홈 화면에 추가</b>해 두면 앱처럼 쓸 수 있어요.<br>
-        아이폰(사파리): 아래쪽 <span class="ui">공유</span> 버튼 → <span class="ui">홈 화면에 추가</span><br>
-        안드로이드(크롬): 오른쪽 위 <span class="ui">⋮</span> → <span class="ui">홈 화면에 추가</span></div>
+        아이폰(사파리): 아래쪽 ${ui('공유')} 버튼 → ${ui('홈 화면에 추가')}<br>
+        안드로이드(크롬): 오른쪽 위 ${ui('⋮')} → ${ui('홈 화면에 추가')}</div>
     </section>
 
     <section class="card guide" id="g-youtube">
@@ -47,33 +83,33 @@ export async function page(view) {
 
       <h3>📱 휴대폰 유튜브 앱으로 올리기</h3>
       <ol class="g-steps">
-        ${step(1, '유튜브 앱을 열고 아래쪽 가운데 <span class="ui">＋</span> 버튼을 눌러요.', '처음이라면 <span class="ui">채널 만들기</span> 화면이 나올 수 있어요. 안내대로 만들면 돼요.')}
-        ${step(2, '<span class="ui">동영상</span>(또는 <span class="ui">동영상 업로드</span>)을 고르고, 갤러리에서 찍은 영상을 골라요.')}
-        ${step(3, '필요하면 앞뒤를 자르고 <span class="ui">다음</span>을 눌러요.')}
-        ${step(4, '<span class="ui">세부정보 추가</span> 화면에서 제목을 적어요.', '예: <code>홍길동_고등_한국지리_3단원_수업실연</code>, <code>홍길동_면접_레시피23쪽</code>')}
-        ${step(5, '<span class="ui">공개 상태</span>(공개 설정)를 눌러 <span class="ui">일부 공개</span>를 골라요. ⭐ 가장 중요!')}
-        ${step(6, '<span class="ui">다음</span> → 시청자층에서 <span class="ui">아니요, 아동용이 아닙니다</span>를 고르고 <span class="ui">동영상 업로드</span>를 눌러요.')}
+        ${step(1, `유튜브 앱을 열고 아래쪽 가운데 ${ui('＋')} 버튼을 눌러요.`, `처음이라면 ${ui('채널 만들기')} 화면이 나올 수 있어요. 안내대로 만들면 돼요.`)}
+        ${step(2, `${ui('동영상')}(또는 ${ui('동영상 업로드')})을 고르고, 갤러리에서 찍은 영상을 골라요.`)}
+        ${step(3, `필요하면 앞뒤를 자르고 ${ui('다음')}을 눌러요.`)}
+        ${step(4, `${ui('세부정보 추가')} 화면에서 제목을 적어요.`, '예: <code>홍길동_고등_한국지리탐구_3-1_수업실연</code>, <code>홍길동_면접_레시피23쪽</code>')}
+        ${step(5, `${ui('공개 상태')}(공개 설정)를 눌러 ${ui('일부 공개')}를 골라요. ⭐ 가장 중요!`)}
+        ${step(6, `${ui('다음')} → 시청자층에서 ${ui('아니요, 아동용이 아닙니다')}를 고르고 ${ui('동영상 업로드')}를 눌러요.`)}
       </ol>
 
       <h3>💻 컴퓨터(PC)로 올리기</h3>
       <ol class="g-steps">
-        ${step(1, '<a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com</a>에 로그인하고 오른쪽 위 <span class="ui">만들기</span>(카메라＋ 모양) → <span class="ui">동영상 업로드</span>를 눌러요.')}
-        ${step(2, '<span class="ui">파일 선택</span>으로 영상을 골라요.')}
-        ${step(3, '제목을 적고, 시청자층에서 <span class="ui">아니요, 아동용이 아닙니다</span>를 고른 뒤 <span class="ui">다음</span>을 몇 번 눌러요.')}
-        ${step(4, '마지막 <span class="ui">공개 상태</span> 화면에서 <span class="ui">일부 공개</span>를 고르고 <span class="ui">저장</span>을 눌러요.', '이 화면에 보이는 <b>동영상 링크</b>를 바로 복사해도 돼요.')}
+        ${step(1, `<a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com</a>에 로그인하고 오른쪽 위 ${ui('만들기')}(카메라＋ 모양) → ${ui('동영상 업로드')}를 눌러요.`)}
+        ${step(2, `${ui('파일 선택')}으로 영상을 골라요.`)}
+        ${step(3, `제목을 적고, 시청자층에서 ${ui('아니요, 아동용이 아닙니다')}를 고른 뒤 ${ui('다음')}을 몇 번 눌러요.`)}
+        ${step(4, `마지막 ${ui('공개 상태')} 화면에서 ${ui('일부 공개')}를 고르고 ${ui('저장')}을 눌러요.`, '이 화면에 보이는 <b>동영상 링크</b>를 바로 복사해도 돼요.')}
       </ol>
 
       <div class="tip">💡 <b>15분이 넘는 영상</b>은 유튜브 계정 인증(휴대폰 번호 확인)을 해야 올라가요.
         <a href="https://www.youtube.com/verify" target="_blank" rel="noopener">youtube.com/verify</a>에서 한 번만 인증하면 돼요. 수업 실연 영상은 미리 인증해 두세요.</div>
       <div class="tip">💡 화면 메뉴 이름은 유튜브 앱 버전에 따라 조금 다를 수 있어요. <b>'공개 상태 → 일부 공개'</b>만 기억하세요.
-        이미 올린 영상도 유튜브 스튜디오나 앱의 <span class="ui">내 동영상</span> → 영상의 <span class="ui">⋮</span> → <span class="ui">수정</span>에서 공개 상태를 바꿀 수 있어요.</div>
+        이미 올린 영상도 유튜브 스튜디오나 앱의 ${ui('내 동영상')} → 영상의 ${ui('⋮')} → ${ui('수정')}에서 공개 상태를 바꿀 수 있어요.</div>
     </section>
 
     <section class="card guide" id="g-link">
       <h2>3. 유튜브 영상 링크 복사하기</h2>
       <ol class="g-steps">
-        ${step(1, '유튜브 앱 아래쪽 <span class="ui">내 페이지</span>(또는 프로필 사진) → <span class="ui">내 동영상</span>으로 가요.')}
-        ${step(2, '올린 영상 옆의 <span class="ui">⋮</span> → <span class="ui">공유</span> → <span class="ui">링크 복사</span>를 눌러요.')}
+        ${step(1, `유튜브 앱 아래쪽 ${ui('내 페이지')}(또는 프로필 사진) → ${ui('내 동영상')}으로 가요.`)}
+        ${step(2, `올린 영상 옆의 ${ui('⋮')} → ${ui('공유')} → ${ui('링크 복사')}를 눌러요.`)}
         ${step(3, '이 사이트의 영상 올리기 화면에 붙여 넣어요.', '<code>https://youtu.be/...</code> 또는 <code>https://www.youtube.com/watch?v=...</code> 모양이면 맞아요.')}
       </ol>
       <div class="tip">💡 영상이 크면 유튜브에서 <b>처리 중</b>일 수 있어요. 링크는 바로 올려도 되고, 처리가 끝나면 재생돼요.</div>
@@ -82,81 +118,317 @@ export async function page(view) {
     <section class="card guide" id="g-upload">
       <h2>4. 사이트에 내 영상 올리기</h2>
       <ol class="g-steps">
-        ${step(1, '로그인 후 <span class="ui">＋ 내 영상 올리기</span>를 눌러요.')}
+        ${step(1, `로그인 후 ${ui('＋ 내 영상 올리기')}를 눌러요.`)}
         ${step(2, '<b>수업 실연</b>인지 <b>면접</b>인지 골라요.', `
           <ul>
             <li><b>수업 실연</b>: 중학교/고등학교 → 과목 → 단원을 골라요. 단원은 2022 개정 교육과정의 <b>영역-성취기준 번호</b>예요.
               예: <b>4-1</b> = 4번째 영역의 1번째 성취기준 (중학교 사회라면 [9사(지리)04-01]). 고르면 성취기준 내용이 아래에 보여요.
-              여러 성취기준이면 단원 목록 맨 아래 <span class="ui">직접 입력</span>에 <code>4-1, 4-2</code>처럼 적어요.</li>
+              여러 성취기준이면 단원 목록 맨 아래 ${ui('직접 입력')}에 <code>4-1, 4-2</code>처럼 적어요.</li>
             <li><b>면접</b>: 면접 레시피 <b>몇 쪽</b>인지 적어요. (예: 23 또는 23~25)</li>
           </ul>`)}
         ${step(3, '복사해 둔 <b>유튜브 링크</b>를 붙여 넣어요.', '링크가 맞으면 영상 썸네일과 함께 ✅ 표시가 나와요.')}
-        ${step(4, '(수업 실연만) <b>지도안 사진</b>을 올릴지 골라요.', '<span class="ui">📷 올릴게요</span>를 누르면 사진을 최대 10장까지 고를 수 있어요. 휴대폰에서는 바로 촬영도 돼요.')}
-        ${step(5, '<b>누가 볼 수 있는지</b> 골라요.', '체크한 회원과 <b>관리자</b>만 이 영상을 볼 수 있어요. 체크하지 않은 회원에게는 영상이 아예 보이지 않아요. 나중에 영상 화면에서 <span class="ui">공개 대상 바꾸기</span>로 바꿀 수 있어요.')}
-        ${step(6, '<span class="ui">영상 올리기</span>를 누르면 끝!')}
+        ${step(4, '(수업 실연만) <b>지도안 사진</b>을 올릴지 골라요.', `${ui('📷 올릴게요')}를 누르면 사진을 최대 10장까지 고를 수 있어요. 휴대폰에서는 바로 촬영도 돼요.`)}
+        ${step(5, '<b>누가 볼 수 있는지</b> 골라요.', `체크한 회원과 <b>관리자</b>만 이 영상을 볼 수 있어요. 체크하지 않은 회원에게는 영상이 아예 보이지 않아요. 나중에 영상 화면에서 ${ui('공개 대상 바꾸기')}로 바꿀 수 있어요.`)}
+        ${step(6, `${ui('영상 올리기')}를 누르면 끝!`)}
       </ol>
     </section>
 
     <section class="card guide" id="g-feedback">
-      <h2>5. 피드백 확인하기 · 피드백 해 주기</h2>
-      <h3>내 영상의 피드백 확인</h3>
+      <h2>5. 내 영상의 피드백 확인하기</h2>
       <ul class="g-list">
-        <li><span class="ui">영상 피드백</span> → <span class="ui">내가 올린 영상</span>에서 상태를 볼 수 있어요.</li>
+        <li>${ui('영상 피드백')} → ${ui('내가 올린 영상')}에서 상태를 볼 수 있어요.</li>
         <li><span class="pill wait">⏳ 피드백 대기</span> 관리자의 피드백 영상을 기다리는 중이에요.</li>
         <li><span class="pill ok">✅ 피드백 완료</span> 관리자가 피드백 영상을 올렸어요. 영상을 눌러 확인하세요.</li>
         <li>영상 화면 오른쪽(휴대폰은 아래쪽) <b>피드백 현황</b>에서 내가 지정한 회원 중 <b>누가 피드백을 남겼는지</b> 볼 수 있어요.</li>
       </ul>
-      <h3>다른 회원에게 피드백 해 주기</h3>
-      <ul class="g-list">
-        <li><span class="ui">영상 피드백</span> → <span class="ui">나에게 공개된 영상</span>에서 영상을 눌러요.</li>
-        <li>아래쪽 <span class="ui">피드백 남기기</span>에 <b>글</b>을 쓰거나, 피드백 영상을 찍어 유튜브에 <b>일부 공개</b>로 올린 뒤 <b>링크</b>를 붙여 넣어요.</li>
-        <li>피드백을 남기면 그 영상의 피드백 현황에 내 이름 옆으로 <span class="pill ok">✅ 피드백 완료</span>가 표시돼요.</li>
-      </ul>
+      <div class="tip">💡 다른 회원의 영상에 피드백을 해 주는 방법은 <a href="#/guide/feedback">🎙️ 영상 피드백 하는 법</a> 탭에 있어요.</div>
     </section>
 
     <section class="card guide" id="g-problem">
       <h2>6. 문제 올리기 · 공지 보기</h2>
       <ul class="g-list">
-        <li><span class="ui">문제</span> 메뉴에서 수업 실연 조건, 면접 질문 등 임용 2차 문제를 올리고 볼 수 있어요. 문제지 사진이나 PDF도 함께 올릴 수 있어요.</li>
-        <li><span class="ui">공지·자료</span>에는 관리자가 올린 공지와 자료가 있어요. 새 공지가 있으면 메뉴에 <span class="dot inline"></span> 빨간 점이 보이고, 홈 화면에도 표시돼요.</li>
+        <li>${ui('문제')} 메뉴에서 수업 실연 조건, 면접 질문 등 임용 2차 문제를 올리고 볼 수 있어요. 문제지 사진이나 PDF도 함께 올릴 수 있어요.</li>
+        <li>${ui('공지·자료')}에는 관리자가 올린 공지와 자료가 있어요. 새 공지가 있으면 메뉴에 <span class="dot inline"></span> 빨간 점이 보이고, 홈 화면에도 표시돼요.</li>
       </ul>
     </section>
 
     <section class="card guide" id="g-faq">
       <h2>7. 자주 묻는 질문</h2>
       <details><summary>비밀번호를 잊어버렸어요.</summary>
-        <p>관리자에게 <b>임시 비밀번호</b>를 요청하세요. 임시 비밀번호로 로그인한 뒤 <span class="ui">내 정보</span>에서 새 비밀번호로 바꾸면 돼요.</p></details>
+        <p>관리자에게 <b>임시 비밀번호</b>를 요청하세요. 임시 비밀번호로 로그인한 뒤 ${ui('내 정보')}에서 새 비밀번호로 바꾸면 돼요.</p></details>
       <details><summary>영상이 재생되지 않아요.</summary>
         <p>① 유튜브에서 공개 상태가 <b>비공개</b>로 되어 있지 않은지 확인하세요. (<b>일부 공개</b>여야 해요)<br>
         ② 막 올린 영상은 유튜브에서 처리 중일 수 있어요. 잠시 후 다시 보세요.<br>
-        ③ 영상 아래 <span class="ui">유튜브에서 열기</span>를 눌러 유튜브에서 직접 볼 수도 있어요.</p></details>
+        ③ 영상 아래 ${ui('유튜브에서 열기')}를 눌러 유튜브에서 직접 볼 수도 있어요.</p></details>
       <details><summary>링크를 잘못 올렸어요 / 다시 올리고 싶어요.</summary>
-        <p>영상 화면 오른쪽의 <span class="ui">이 영상 기록 지우기</span>로 지운 뒤 다시 올려 주세요. (피드백도 함께 지워지니 주의하세요)</p></details>
+        <p>영상 화면 오른쪽의 ${ui('이 영상 기록 지우기')}로 지운 뒤 다시 올려 주세요. (피드백도 함께 지워지니 주의하세요)</p></details>
       <details><summary>내 영상은 누가 볼 수 있나요?</summary>
         <p>내가 지정한 회원과 관리자만 볼 수 있어요. 지정하지 않은 회원에게는 목록에도 보이지 않아요.
         다만 '일부 공개' 영상은 <b>링크를 아는 사람</b>이면 유튜브에서 볼 수 있으니, 링크를 다른 곳에 퍼뜨리지 마세요.</p></details>
       <details><summary>지도안 사진만 따로 볼 수 있는 사람도 같나요?</summary>
         <p>네. 지도안 사진도 영상을 볼 수 있는 사람(지정한 회원 + 관리자)만 볼 수 있어요.</p></details>
+    </section>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* 탭 2. 영상 피드백 하는 법 (관리자 필독) — OBS로 녹화하기             */
+/* ------------------------------------------------------------------ */
+function feedbackTab() {
+  return `
+    <div class="must-read">
+      <div class="must-head">📌 관리자 필독!</div>
+      <p>학생 영상은 <b>관리자가 피드백 영상을 올려야</b> <span class="pill ok">✅ 피드백 완료</span>로 바뀌어요.
+        피드백 영상은 <b>OBS Studio</b>(무료 녹화 프로그램)로 학생 영상을 틀어 놓고, <b>화면과 내 목소리를 함께 녹화</b>해서 만들어요.</p>
+      <p><b>1~7번은 처음 한 번만</b> 하면 돼요. 다음부터는 <a href="#f-record">8. 실제 피드백 녹화하기</a>부터 하면 돼요.</p>
+      <p class="muted">회원(학생)도 다른 회원 영상에 영상으로 피드백할 때 같은 방법을 쓰면 돼요. 글로만 피드백해도 괜찮아요.</p>
+    </div>
+
+    ${toc([
+      ['f-prep', '1. 준비물'],
+      ['f-install', '2. OBS 설치하기'],
+      ['f-wizard', '3. 처음 켜면: 구성 마법사'],
+      ['f-settings', '4. 녹화 설정 확인하기'],
+      ['f-scene', '5. 녹화할 화면 넣기'],
+      ['f-audio', '6. 소리 설정하기 ⭐'],
+      ['f-test', '7. 10초 테스트 녹화'],
+      ['f-record', '8. 실제 피드백 녹화하기'],
+      ['f-post', '9. 유튜브에 올리고 사이트에 등록하기'],
+      ['f-faq', '10. 자주 생기는 문제'],
+      isAdmin() ? ['f-admin', '11. 관리자 메뉴 안내'] : null,
+    ])}
+
+    <section class="card guide" id="f-prep">
+      <h2>1. 준비물</h2>
+      <ul class="g-list">
+        <li><b>컴퓨터</b>: Windows 10·11 또는 Mac. (맥은 <b>macOS 13 이상</b>이어야 학생 영상 소리까지 함께 녹음돼요)</li>
+        <li><b>이어폰(헤드폰)</b> ⭐: 꼭 끼고 녹화하세요. 스피커로 들으면 학생 영상 소리가 마이크로 다시 들어가서 소리가 울려요.</li>
+        <li><b>마이크</b>: 노트북 내장 마이크나 마이크 달린 이어폰이면 충분해요.</li>
+        <li><b>웹캠</b> (선택): 내 얼굴을 화면 구석에 작게 넣고 싶을 때만 있으면 돼요.</li>
+        <li><b>유튜브 계정</b>: 녹화한 피드백 영상을 <b>일부 공개</b>로 올릴 때 써요.</li>
+      </ul>
+    </section>
+
+    <section class="card guide" id="f-install">
+      <h2>2. OBS 설치하기</h2>
+      <div class="tip">💡 OBS Studio는 <b>무료</b>예요. 광고·워터마크·녹화 시간 제한이 없어요.
+        꼭 <b>공식 사이트 <a href="https://obsproject.com" target="_blank" rel="noopener">obsproject.com</a></b>에서 받으세요. 이름이 비슷한 다른 사이트는 받지 마세요.</div>
+
+      <h3>💻 Windows</h3>
+      <ol class="g-steps">
+        ${step(1, `<a href="https://obsproject.com" target="_blank" rel="noopener">obsproject.com</a>에 들어가서 ${ui('Windows')} 버튼을 눌러요.`, '설치 파일(<code>OBS-Studio-…-Installer.exe</code>)이 내려받아져요.')}
+        ${step(2, '내려받은 파일을 더블클릭해요.', `"이 앱이 디바이스를 변경하도록 허용하시겠어요?"가 나오면 ${ui('예')}를 눌러요.`)}
+        ${step(3, `설치 창은 영어로 나와요. ${ui('Next')}를 계속 누르고 ${ui('Install')} → ${ui('Finish')}를 눌러요.`, '중간에 고르는 칸이 나오면 그대로 두고 넘어가면 돼요.')}
+      </ol>
+
+      <h3>🍎 Mac</h3>
+      <ol class="g-steps">
+        ${step(1, `obsproject.com에서 ${ui('macOS')} 버튼을 눌러요.`, `<b>Apple Silicon</b>과 <b>Intel</b> 중에 고르라고 하면: 화면 왼쪽 위 사과(🍎) → ${ui('이 Mac에 관하여')}에서 <b>칩</b>이 "Apple M…"이면 Apple Silicon, <b>프로세서</b>가 "Intel…"이면 Intel을 골라요.`)}
+        ${step(2, `내려받은 <code>.dmg</code> 파일을 열고, OBS 아이콘을 ${ui('Applications')}(응용 프로그램) 폴더로 끌어다 놓아요.`)}
+        ${step(3, '응용 프로그램 폴더에서 OBS를 실행해요.', `"인터넷에서 다운로드한 앱"이라는 확인 창이 나오면 ${ui('열기')}를 눌러요.`)}
+        ${step(4, `${ui('앱 권한 검토')} 창이 나오면 <b>화면 녹화 · 마이크 · 카메라</b> 옆의 ${ui('접근 요청')}을 눌러 모두 허용하고 ${ui('계속')}을 눌러요.`,
+          `맥 시스템 설정 창이 열리면 OBS를 켜(허용) 주세요. 허용한 뒤 OBS를 껐다 켜야 할 수 있어요.
+           나중에 바꾸려면 ${ui('시스템 설정')} → ${ui('개인정보 보호 및 보안')}에서 할 수 있어요.`)}
+      </ol>
+    </section>
+
+    <section class="card guide" id="f-wizard">
+      <h2>3. 처음 켜면: 구성 마법사</h2>
+      <p>OBS를 처음 켜면 <b>구성 마법사</b> 창이 떠요. (안 뜨면 위쪽 메뉴 ${ui('도구')} → ${ui('구성 마법사')})</p>
+      <ol class="g-steps">
+        ${step(1, `<b>사용 정보</b> 화면: ${ui('녹화 최적화, 방송은 하지 않음')}을 고르고 ${ui('다음')}을 눌러요.`)}
+        ${step(2, `<b>비디오 설정</b> 화면: 해상도는 그대로 두고, FPS는 ${ui('30')}을 골라 ${ui('다음')}을 눌러요.`, '30이면 파일이 작아져서 유튜브에 빨리 올라가요. 피드백 영상은 30으로 충분해요.')}
+        ${step(3, `컴퓨터 성능 테스트가 잠깐 돌아가요. <b>최종 결과</b>가 나오면 ${ui('설정 적용')}을 눌러요.`)}
+      </ol>
+    </section>
+
+    <section class="card guide" id="f-settings">
+      <h2>4. 녹화 설정 확인하기</h2>
+      <p>오른쪽 아래 <b>제어</b> 칸의 ${ui('설정')}을 눌러요. 왼쪽 메뉴에서 아래 세 곳을 확인하고, 마지막에 ${ui('확인')}을 눌러요.</p>
+      <h3>① 출력</h3>
+      <ul class="g-list">
+        <li><b>출력 방식</b>: ${ui('단순')} 그대로 두세요.</li>
+        <li><b>녹화 저장 경로</b>: 녹화 파일이 저장되는 폴더예요. 기본은 <b>동영상</b> 폴더예요. ${ui('찾아보기')}로 바탕화면처럼 찾기 쉬운 곳으로 바꿔도 돼요.</li>
+        <li><b>녹화 품질</b>: ${ui('높은 품질, 중간 파일 크기')} ⭐<br>
+          <span class="muted">'방송 품질과 동일하게'로 되어 있으면 녹화 중에 <b>녹화 일시정지</b> 버튼이 나오지 않아요.</span></li>
+        <li><b>녹화 형식</b>: ${ui('하이브리드 MP4 (.mp4)')} 그대로 (맥은 ${ui('하이브리드 MOV (.mov)')}).<br>
+          <span class="muted">유튜브에 그대로 올릴 수 있고, 녹화 중에 컴퓨터가 꺼져도 그때까지 녹화된 부분이 남아요.</span></li>
+        <li><b>비디오 인코더</b>: ${ui('하드웨어 (…)')}로 시작하는 것이 있으면 그걸 골라요. 녹화할 때 컴퓨터가 덜 느려져요. 없으면 ${ui('소프트웨어 (x264)')}.</li>
+      </ul>
+      <h3>② 비디오</h3>
+      <ul class="g-list">
+        <li><b>기본 (캔버스) 해상도</b>: 모니터 크기 그대로 두세요. (예: 1920x1080)</li>
+        <li><b>출력 (조정된) 해상도</b>: <b>1920x1080</b>을 추천해요. 지도안 글씨까지 잘 보여요. 유튜브 업로드가 너무 오래 걸리면 <b>1280x720</b>으로 낮춰요.</li>
+        <li><b>표준 FPS 값</b>: <b>30</b></li>
+      </ul>
+      <h3>③ 오디오</h3>
+      <ul class="g-list">
+        <li><b>전역 오디오 장치 목록</b>에서 <b>데스크탑 오디오</b>와 <b>마이크/Aux 오디오</b>가 '비활성화'로 되어 있지 않은지 봐요.
+          기본값으로 두면 되고, 마이크를 따로 꽂았다면 <b>마이크/Aux 오디오</b>에서 그 마이크 이름을 골라요.</li>
+      </ul>
+    </section>
+
+    <section class="card guide" id="f-scene">
+      <h2>5. 녹화할 화면 넣기</h2>
+      <figure class="obs-mock" aria-label="OBS 화면 생김새 그림">
+        <div class="obs-preview">미리보기<br><small>여기 보이는 그대로 녹화돼요</small></div>
+        <div class="obs-docks">
+          <div class="obs-dock"><b>장면 목록</b><span>장면</span></div>
+          <div class="obs-dock"><b>소스 목록</b><span>디스플레이 캡쳐</span><em>↑ 아래 ＋로 추가</em></div>
+          <div class="obs-dock"><b>오디오 믹서</b><span>데스크탑 오디오<i class="obs-meter"></i></span><span>마이크/Aux<i class="obs-meter"></i></span></div>
+          <div class="obs-dock"><b>장면 전환</b><span class="obs-dim">(안 써요)</span></div>
+          <div class="obs-dock"><b>제어</b><span class="obs-btn rec">녹화 시작</span><span class="obs-btn">설정</span></div>
+        </div>
+        <figcaption>OBS 화면 생김새 (대략). 칸 위치는 버전과 창 크기에 따라 조금 다를 수 있어요.</figcaption>
+      </figure>
+      <p><b>장면 목록</b>에는 '장면'이 하나 이미 있어요. 그대로 쓰면 돼요. 이제 <b>소스 목록</b>에 녹화할 화면을 넣어요.</p>
+
+      <h3>💻 Windows</h3>
+      <ol class="g-steps">
+        ${step(1, `<b>소스 목록</b> 아래의 ${ui('＋')}를 눌러요.`)}
+        ${step(2, `<b>소스 추가</b> 창에서 ${ui('디스플레이 캡쳐')}를 고르고 ${ui('새로운 디스플레이 캡쳐 추가하기')}를 눌러요.`,
+          `OBS 버전에 따라 목록에서 ${ui('디스플레이 캡쳐')}를 고른 뒤 ${ui('새로 만들기')} → ${ui('확인')} 순서일 수도 있어요.`)}
+        ${step(3, `속성 창에서 <b>디스플레이</b>를 고르고 ${ui('확인')}을 눌러요.`,
+          '모니터가 2개면 학생 영상을 띄울 모니터를 골라요. <b>커서 캡쳐</b>는 켜 두세요. 마우스로 가리키는 곳이 영상에 보여요.')}
+      </ol>
+
+      <h3>🍎 Mac</h3>
+      <ol class="g-steps">
+        ${step(1, `<b>소스 목록</b> 아래의 ${ui('＋')}를 눌러요.`)}
+        ${step(2, `${ui('macOS 화면 캡쳐')}를 골라 추가해요.`)}
+        ${step(3, `속성 창에서 <b>방법</b>은 ${ui('디스플레이 캡쳐')}, 디스플레이를 고르고 ${ui('확인')}을 눌러요.`,
+          'macOS 13 이상이면 이 소스가 <b>컴퓨터 소리(학생 영상 소리)도 함께</b> 녹음해요.')}
+      </ol>
+
+      <div class="tip">💡 미리보기에 화면이 꽉 차지 않으면: 미리보기의 화면을 <b>오른쪽 클릭</b> → ${ui('변환')} → ${ui('화면에 맞추기')}.</div>
+      <div class="tip">💡 미리보기 안에 화면이 <b>거울 속 거울처럼 반복</b>돼 보여도 고장이 아니에요. OBS가 자기 창을 찍고 있어서 그래요. 녹화할 때 OBS 창을 최소화하면 돼요.</div>
+      <div class="warn-box">⚠️ <b>화면 전체가 그대로 녹화돼요.</b> 녹화 전에 카카오톡 같은 메신저 알림을 끄고, 개인 정보가 보이는 창이나 탭은 닫아 두세요.</div>
+
+      <h3>📷 내 얼굴도 넣고 싶다면 (선택)</h3>
+      <ol class="g-steps">
+        ${step(1, `${ui('＋')} → ${ui('비디오 캡쳐 장치')}를 추가해요.`)}
+        ${step(2, `속성 창의 <b>장치</b>에서 웹캠을 고르고 ${ui('확인')}을 눌러요.`)}
+        ${step(3, '미리보기에서 웹캠 화면의 <b>빨간 테두리 모서리</b>를 끌어 작게 줄이고, 오른쪽 아래 구석으로 옮겨요.')}
+        ${step(4, '웹캠이 안 보이면 <b>소스 목록</b>에서 웹캠을 <b>디스플레이 캡쳐보다 위</b>로 끌어 올려요.', '목록에서 위에 있을수록 앞에 보여요.')}
+      </ol>
+    </section>
+
+    <section class="card guide" id="f-audio">
+      <h2>6. 소리 설정하기 ⭐ 가장 중요</h2>
+      <p>피드백 영상에서 제일 많이 생기는 문제가 <b>소리</b>예요. <b>오디오 믹서</b>의 막대로 확인해요.</p>
+      <ul class="g-list">
+        <li><b>데스크탑 오디오</b> = 컴퓨터에서 나는 소리 (학생 영상 소리). 맥은 <b>macOS 화면 캡쳐</b>라는 이름의 막대예요.</li>
+        <li><b>마이크/Aux</b> = 내 목소리</li>
+      </ul>
+      <ol class="g-steps">
+        ${step(1, '<b>이어폰을 끼고</b> 유튜브 영상을 아무거나 틀어요.', '<b>데스크탑 오디오</b>(맥은 macOS 화면 캡쳐) 막대가 움직이면 OK.')}
+        ${step(2, '"아아, 테스트입니다" 하고 말해 봐요.', '<b>마이크/Aux</b> 막대가 움직이면 OK.')}
+        ${step(3, '크기 맞추기: 말할 때 막대가 <b>초록~노랑</b> 사이에서 움직이면 좋아요.',
+          '빨간색 끝까지 차면 소리가 찢어져요. 막대 옆의 <b>음량 슬라이더</b>를 조금 내려요. 학생 영상 소리가 내 목소리를 덮지 않게, <b>컴퓨터 소리는 내 목소리보다 조금 작게</b> 맞추세요.')}
+        ${step(4, '막대 옆 <b>스피커 아이콘</b>이 빨간색이거나 빗금이 있으면 음소거예요. 눌러서 풀어요.')}
+      </ol>
+      <div class="warn-box"><b>🍎 맥 사용자</b>: macOS 화면 캡쳐가 컴퓨터 소리를 이미 녹음해요. <b>오디오 소스를 따로 더 추가하지 마세요.</b> 소리가 두 번 들어가요.</div>
+    </section>
+
+    <section class="card guide" id="f-test">
+      <h2>7. 10초 테스트 녹화</h2>
+      <ol class="g-steps">
+        ${step(1, `유튜브 영상을 하나 틀어 놓고, <b>제어</b>의 ${ui('녹화 시작')}을 눌러요.`)}
+        ${step(2, '10초 정도 말해요.', '예: "테스트입니다. 소리 잘 들리나요?"')}
+        ${step(3, `${ui('녹화 중단')}을 눌러요.`)}
+        ${step(4, `위쪽 메뉴 ${ui('파일')} → ${ui('녹화본 보이기')}를 눌러요.`, '녹화 파일이 있는 폴더가 열려요. 방금 녹화한 파일을 재생해 봐요.')}
+        ${step(5, '아래 네 가지를 확인해요.', `
+          <ul>
+            <li>화면이 잘 보이나요?</li>
+            <li>유튜브 영상 소리가 들리나요?</li>
+            <li>내 목소리가 들리나요?</li>
+            <li>두 소리의 크기가 알맞나요?</li>
+          </ul>
+          하나라도 이상하면 <a href="#f-faq">10. 자주 생기는 문제</a>를 보세요.`)}
+      </ol>
+    </section>
+
+    <section class="card guide" id="f-record">
+      <h2>8. 실제 피드백 녹화하기</h2>
+      <h3>녹화 전 준비</h3>
+      <ol class="g-steps">
+        ${step(1, '메신저(카카오톡 등) <b>알림을 끄고</b>, 필요 없는 창과 탭은 닫아요.', '화면 전체가 그대로 녹화돼요.')}
+        ${step(2, '이 사이트에서 피드백할 학생 영상을 열어요.', `${ui('영상 피드백')} → 학생 영상. 지도안 사진이 있으면 다른 탭에 열어 두면 설명할 때 편해요.`)}
+        ${step(3, '영상을 크게 띄워요.', `영상 아래 ${ui('▶ 유튜브에서 열기')}를 누르면 유튜브에서 열려요. 유튜브에서 <b>F</b> 키 = 전체 화면, <b>T</b> 키 = 넓게 보기(영화관 모드).`)}
+      </ol>
+      <h3>녹화</h3>
+      <ol class="g-steps">
+        ${step(1, `OBS에서 ${ui('녹화 시작')}을 누르고, OBS 창은 <b>최소화</b>해요.`)}
+        ${step(2, '처음에 누구의 어떤 영상인지 말해요.', '예: "홍길동 선생님, 고등 한국지리 탐구 3-1 수업 실연 피드백입니다."')}
+        ${step(3, '영상을 보다가 말할 곳에서 <b>스페이스바</b>로 멈추고, <b>마우스로 가리키며</b> 설명해요.',
+          '<b>← / →</b> 키 = 5초 뒤로 / 앞으로. "3분 20초 부분"처럼 시간을 말해 주면 학생이 나중에 찾아보기 쉬워요.')}
+        ${step(4, `잠깐 쉬어야 하면 OBS의 ${ui('녹화 일시정지')}(⏸)를 누르고, 다시 할 때 ${ui('녹화 재개')}를 눌러요.`,
+          '일시정지 동안은 녹화되지 않아요. 이 버튼이 안 보이면 <a href="#f-settings">4. 녹화 설정</a>의 녹화 품질을 확인하세요.')}
+        ${step(5, `마지막에 총평(좋았던 점 → 고칠 점)을 말하고 ${ui('녹화 중단')}을 눌러요.`)}
+      </ol>
+      <div class="tip">💡 <b>단축키</b>를 정해 두면 OBS 창을 열지 않고도 녹화를 켜고 끌 수 있어요.
+        ${ui('설정')} → ${ui('단축키')}에서 <b>녹화 시작</b>, <b>녹화 중단</b> 옆 칸을 누르고 원하는 키(예: F9, F10)를 누른 뒤 ${ui('확인')}.
+        (맥은 '입력 모니터링' 권한을 허용해야 할 수 있어요)</div>
+    </section>
+
+    <section class="card guide" id="f-post">
+      <h2>9. 유튜브에 올리고 사이트에 등록하기</h2>
+      <ol class="g-steps">
+        ${step(1, `OBS 위쪽 메뉴 ${ui('파일')} → ${ui('녹화본 보이기')}로 방금 녹화한 파일을 찾아요.`, '파일 이름은 녹화한 날짜와 시간이에요. (예: <code>2026-12-07 20-15-03.mp4</code>)')}
+        ${step(2, '유튜브에 <b>일부 공개</b>로 올려요.',
+          `올리는 방법은 <a href="#/guide/upload?s=g-youtube">🎬 내 영상 올리는 법 → 2번</a>과 같아요.
+           제목 예: <code>피드백_홍길동_고등_한국지리탐구_3-1</code>. <b>15분이 넘는 영상</b>은 유튜브 계정 인증이 필요해요.`)}
+        ${step(3, '유튜브에서 영상 <b>링크를 복사</b>해요.')}
+        ${step(4, `이 사이트에서 그 학생 영상을 열고, 아래쪽 ${ui('관리자 피드백 영상 올리기')}에 링크를 붙여 넣어요.`, '필요하면 아래 칸에 한 줄 메모도 적어요. (예: 전개 2 활동 설명 부분을 중점적으로 보세요)')}
+        ${step(5, `${ui('피드백 올리기 (완료 처리)')}를 누르면 학생 영상이 <span class="pill ok">✅ 피드백 완료</span>로 바뀌어요.`)}
+      </ol>
+      <div class="tip">💡 <b>회원(학생)</b>이 피드백할 때는 같은 자리에 ${ui('피드백 남기기')}가 보여요. 글만 써도 되고, 녹화한 영상 링크를 붙여 넣어도 돼요.
+        남기면 그 영상의 피드백 현황에서 내 이름 옆에 <span class="pill ok">✅ 피드백 완료</span>가 표시돼요.</div>
+      <div class="tip">💡 유튜브가 아직 <b>처리 중</b>이어도 링크는 바로 올려도 돼요. 처리가 끝나면 재생돼요.</div>
+    </section>
+
+    <section class="card guide" id="f-faq">
+      <h2>10. 자주 생기는 문제</h2>
+      <details><summary>OBS가 영어로 나와요.</summary>
+        <p>${ui('Settings')} → ${ui('General')} → <b>Language</b>에서 <b>한국어</b>를 고르고 ${ui('OK')}. OBS를 껐다 켜면 한국어로 나와요.</p></details>
+      <details><summary>미리보기가 까만 화면이에요.</summary>
+        <p><b>Windows</b>: 소스 목록에서 디스플레이 캡쳐를 더블클릭 → <b>캡쳐 방식</b>을 ${ui('신식 (WGC)')}로 바꿔 보세요.
+          노트북이라면 Windows ${ui('설정')} → ${ui('시스템')} → ${ui('디스플레이')} → ${ui('그래픽')}에서 OBS를 <b>절전</b>(내장 그래픽)으로 바꾸고 OBS를 다시 켜 보세요.<br>
+          <b>Mac</b>: ${ui('시스템 설정')} → ${ui('개인정보 보호 및 보안')} → <b>화면 기록</b>(macOS 15부터는 '화면 및 시스템 오디오 녹음')에서 OBS를 켜고, OBS를 다시 켜세요.</p></details>
+      <details><summary>학생 영상 소리가 녹음되지 않았어요.</summary>
+        <p>① 오디오 믹서에서 <b>데스크탑 오디오</b> 막대가 움직이는지, 음소거가 아닌지 확인하세요.<br>
+          ② ${ui('설정')} → ${ui('오디오')}에서 데스크탑 오디오가 '비활성화'면 기본값으로 바꾸세요.<br>
+          ③ 녹화 도중 이어폰을 바꿨다면 OBS를 껐다 켜세요.<br>
+          ④ 맥은 <b>macOS 13 이상</b>이어야 컴퓨터 소리가 녹음돼요.</p></details>
+      <details><summary>내 목소리가 녹음되지 않았어요.</summary>
+        <p>① 오디오 믹서에서 <b>마이크/Aux</b> 막대가 움직이는지 확인하세요.<br>
+          ② ${ui('설정')} → ${ui('오디오')} → <b>마이크/Aux 오디오</b>에서 쓰는 마이크를 고르세요.<br>
+          ③ <b>Windows</b>: Windows ${ui('설정')} → ${ui('개인 정보 및 보안')} → ${ui('마이크')}에서 마이크 접근과 '데스크톱 앱이 마이크에 액세스하도록 허용'을 켜세요.<br>
+          ④ <b>Mac</b>: ${ui('시스템 설정')} → ${ui('개인정보 보호 및 보안')} → ${ui('마이크')}에서 OBS를 켜세요.</p></details>
+      <details><summary>소리가 울리거나 두 번 들려요.</summary>
+        <p>스피커 대신 <b>이어폰</b>을 끼고 녹화하세요. 그래도 두 번 들리면 소스 목록에 같은 소리를 잡는 소스가 2개 있는 거예요
+          (예: 맥에서 오디오 소스를 따로 추가한 경우). 하나를 지우거나 오디오 믹서에서 음소거하세요.</p></details>
+      <details><summary>녹화 일시정지 버튼이 안 보여요.</summary>
+        <p>${ui('설정')} → ${ui('출력')} → <b>녹화 품질</b>이 '방송 품질과 동일하게'면 안 보여요. ${ui('높은 품질, 중간 파일 크기')}로 바꾸세요.</p></details>
+      <details><summary>미리보기 화면이 거울 속 거울처럼 계속 반복돼요.</summary>
+        <p>OBS가 자기 창을 찍고 있어서 그래요. 고장이 아니에요. 녹화할 때 OBS 창을 최소화하면 돼요.</p></details>
+      <details><summary>녹화하면 컴퓨터가 느려지거나 영상이 끊겨요.</summary>
+        <p>① ${ui('설정')} → ${ui('출력')} → <b>비디오 인코더</b>를 ${ui('하드웨어 (…)')}로 바꾸세요.<br>
+          ② ${ui('설정')} → ${ui('비디오')} → <b>출력 (조정된) 해상도</b>를 1280x720으로 낮추세요.<br>
+          ③ 안 쓰는 프로그램은 닫아 두세요.</p></details>
+      <details><summary>파일이 너무 커서 유튜브 업로드가 오래 걸려요.</summary>
+        <p>${ui('설정')} → ${ui('비디오')}에서 <b>출력 (조정된) 해상도</b>를 1280x720, <b>FPS</b>를 30으로 하세요. 업로드는 와이파이에서 하세요.</p></details>
+      <details><summary>녹화 파일이 어디 있는지 모르겠어요.</summary>
+        <p>OBS 위쪽 메뉴 ${ui('파일')} → ${ui('녹화본 보이기')}를 누르면 녹화 파일 폴더가 열려요.</p></details>
     </section>
 
     ${isAdmin() ? `
-    <section class="card guide admin-guide" id="g-admin">
-      <h2>8. 관리자용 안내</h2>
+    <section class="card guide admin-guide" id="f-admin">
+      <h2>11. 관리자 메뉴 안내</h2>
       <ul class="g-list">
-        <li><b>피드백 영상 올리기</b>: 학생 영상 화면 아래 <span class="ui">관리자 피드백 영상 올리기</span>에 유튜브 링크(일부 공개)를 붙여 넣으면 그 영상이 <span class="pill ok">✅ 피드백 완료</span>로 바뀌어요.</li>
-        <li><b>회원 관리</b>: <span class="ui">관리자</span> → <span class="ui">회원 관리</span>에서 가입한 사람 확인, 관리자 지정/해제, 임시 비밀번호 발급, 탈퇴시키기를 할 수 있어요.</li>
+        <li><b>피드백 영상 올리기</b>: 학생 영상 화면 아래 ${ui('관리자 피드백 영상 올리기')}에 유튜브 링크(일부 공개)를 붙여 넣으면 그 영상이 <span class="pill ok">✅ 피드백 완료</span>로 바뀌어요.</li>
+        <li><b>회원 관리</b>: ${ui('관리자')} → ${ui('회원 관리')}에서 가입한 사람 확인, 관리자 지정/해제, 임시 비밀번호 발급, 탈퇴시키기를 할 수 있어요.</li>
         <li><b>영상 공개 현황</b>: 누가 어떤 영상을 누구에게 공개했는지, 누가 피드백했는지 한눈에 볼 수 있어요.</li>
-        <li><b>공지·자료</b>: <span class="ui">관리자</span> → <span class="ui">공지·자료 올리기</span>에서 올리면 공지사항으로 등록되고 모두의 홈 화면에 떠요.</li>
+        <li><b>공지·자료</b>: ${ui('관리자')} → ${ui('공지·자료 올리기')}에서 올리면 공지사항으로 등록되고 모두의 홈 화면에 떠요.</li>
       </ul>
-    </section>` : ''}
-
-    ${loggedIn ? '' : '<div class="center"><a class="btn primary" href="#/signup">회원가입하러 가기</a> <a class="btn" href="#/login">로그인</a></div>'}`;
-
-  // 목차 링크: 주소창의 화면 이동(#/...)과 겹치지 않도록 스크롤로 처리
-  $$('.toc a', view).forEach((a) => {
-    a.onclick = (e) => {
-      e.preventDefault();
-      document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
-  });
+    </section>` : ''}`;
 }

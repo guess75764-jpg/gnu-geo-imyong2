@@ -13,6 +13,7 @@ const routes = [
   ['/login', auth.login, { public: true, guestOnly: true }],
   ['/signup', auth.signup, { public: true, guestOnly: true }],
   ['/guide', guide.page, { public: true }],
+  ['/guide/:tab', guide.page, { public: true }],
   ['/', home.page],
   ['/videos', videos.list],
   ['/videos/new', videos.create],

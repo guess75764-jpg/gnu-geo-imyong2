@@ -333,6 +333,31 @@ details:last-child { border-bottom: 0; }
 summary { cursor: pointer; font-weight: 600; }
 details p { margin: .5rem 0 .25rem; color: #3e4c59; }
 .admin-guide { border-left: 4px solid var(--primary); }
+.guide-tabs a { display: inline-flex; align-items: center; gap: .4rem; }
+.must-badge { font-size: .72rem; font-weight: 800; color: #fff; background: var(--danger); padding: .12rem .5rem; border-radius: 999px; }
+.must-read { background: #fff4f2; border: 2px solid var(--danger); border-radius: var(--radius); padding: 1rem 1.1rem; margin-bottom: 1rem; }
+.must-read .must-head { font-size: 1.15rem; font-weight: 800; color: var(--danger); margin-bottom: .25rem; }
+.must-read p { margin: .45rem 0; }
+.guide p.muted, .must-read p.muted { color: var(--muted); font-size: .92rem; }
+/* OBS 화면 생김새 그림 */
+.obs-mock { margin: .5rem 0 1rem; background: #1e1f26; color: #e6e6ea; border-radius: 12px; padding: .6rem; font-size: .84rem; }
+.obs-preview { background: #2b2d36; border: 1px dashed #5a5d6b; border-radius: 8px; min-height: 110px; display: grid; place-items: center; text-align: center; padding: .5rem; }
+.obs-preview small { color: #9aa0b4; }
+.obs-docks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; margin-top: .45rem; }
+.obs-dock { background: #2b2d36; border-radius: 8px; padding: .45rem .5rem; display: flex; flex-direction: column; gap: .3rem; }
+.obs-dock b { font-size: .76rem; color: #9aa0b4; }
+.obs-dock span { background: #3a3d4a; border-radius: 5px; padding: .15rem .35rem; overflow-wrap: anywhere; }
+.obs-dock span.obs-dim { background: none; color: #7c8194; padding: 0; }
+.obs-dock em { font-style: normal; font-size: .74rem; color: #ffd27a; }
+.obs-btn.rec { background: #b83a2e !important; color: #fff; text-align: center; font-weight: 700; }
+.obs-btn { text-align: center; }
+.obs-meter { display: block; height: 6px; border-radius: 3px; margin-top: .25rem; background: linear-gradient(90deg, #3bb54a 0 55%, #e3c13b 55% 72%, #4a4d5a 72%); }
+.obs-mock figcaption { color: #9aa0b4; font-size: .76rem; margin-top: .45rem; }
+@media (max-width: 640px) {
+  .obs-docks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .guide-tabs { overflow: visible; }
+  .guide-tabs a { flex: 1 1 0; flex-wrap: wrap; justify-content: center; text-align: center; white-space: normal; padding: .55rem .35rem; }
+}
 
 /* ---------- 알림 ---------- */
 .toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: .5rem; width: max-content; max-width: calc(100vw - 2rem); }
