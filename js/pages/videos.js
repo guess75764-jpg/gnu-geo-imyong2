@@ -1,0 +1,506 @@
+// 영상 피드백: 목록 · 올리기 · 상세(피드백)
+import {
+  $, $$, esc, linkify, fmtDate, toast, showError, withBusy,
+  youtubeId, youtubeUrl, youtubeThumb, youtubeEmbed, storageName, shrinkImage, fileSize,
+} from '../util.js';
+import {
+  sb, state, config, myId, isAdmin, nameOf, admins, go, statusOf,
+  KIND_LABEL, describeSubmission, signedUrls, removeFiles,
+} from '../store.js';
+
+const SELECT = '*, submission_viewers(viewer_id), feedbacks(id, author_id, youtube_url, by_admin, created_at)';
+
+// ---------------------------------------------------------------------
+// 목록
+// ---------------------------------------------------------------------
+export async function list(view, { query }) {
+  const { data, error } = await sb.from('submissions').select(SELECT).order('created_at', { ascending: false });
+  if (error) throw error;
+
+  const tabs = [
+    ['mine', '내가 올린 영상'],
+    ['shared', '나에게 공개된 영상'],
+    ...(isAdmin() ? [['all', '전체 (관리자)']] : []),
+  ];
+  const tab = tabs.some(([k]) => k === query.get('tab')) ? query.get('tab') : isAdmin() ? 'all' : 'mine';
+  const kind = query.get('kind') || '';
+  const status = query.get('status') || '';
+
+  let rows = data.filter((s) =>
+    tab === 'mine' ? s.owner_id === myId()
+      : tab === 'shared' ? s.owner_id !== myId() && statusOf(s).viewers.includes(myId())
+        : true);
+  const counts = { '': rows.length };
+  if (kind) rows = rows.filter((s) => s.kind === kind);
+  if (status === 'done') rows = rows.filter((s) => statusOf(s).done);
+  if (status === 'waiting') rows = rows.filter((s) => !statusOf(s).done);
+  counts.shown = rows.length;
+
+  const href = (changes) => {
+    const q = new URLSearchParams({ tab, kind, status, ...changes });
+    for (const [k, v] of [...q]) if (!v) q.delete(k);
+    return `#/videos?${q}`;
+  };
+  const chip = (key, value, label, current) =>
+    `<a class="chip ${current === value ? 'on' : ''}" href="${href({ [key]: value })}">${label}</a>`;
+
+  view.innerHTML = `
+    <div class="page-head">
+      <h1>영상 피드백</h1>
+      <a class="btn primary" href="#/videos/new">＋ 영상 올리기</a>
+    </div>
+    <nav class="tabs">${tabs.map(([k, label]) =>
+      `<a class="${k === tab ? 'on' : ''}" href="${href({ tab: k })}">${label}</a>`).join('')}</nav>
+    <div class="filters">
+      ${chip('kind', '', '전체', kind)}${chip('kind', 'lesson', '수업 실연', kind)}${chip('kind', 'interview', '면접', kind)}
+      <span class="sep"></span>
+      ${chip('status', '', '모든 상태', status)}${chip('status', 'waiting', '피드백 대기', status)}${chip('status', 'done', '피드백 완료', status)}
+    </div>
+    ${rows.length ? `<div class="video-list">${rows.map((s) => card(s, tab)).join('')}</div>`
+      : `<div class="empty card">${tab === 'mine' && !counts[''] ? '아직 올린 영상이 없어요. <a href="#/videos/new">첫 영상을 올려 보세요 ›</a>'
+        : tab === 'shared' && !counts[''] ? '아직 나에게 공개된 영상이 없어요.' : '조건에 맞는 영상이 없어요.'}</div>`}`;
+}
+
+function card(s, tab) {
+  const st = statusOf(s);
+  const id = youtubeId(s.youtube_url);
+  const peer = st.viewers.length
+    ? `<span class="pill">동료 피드백 ${st.viewerDone.length}/${st.viewers.length}</span>` : '';
+  const mine = tab === 'shared'
+    ? `<span class="pill ${st.myDone ? 'ok' : 'wait'}">내 피드백 ${st.myDone ? '완료' : '아직'}</span>` : '';
+  return `
+    <a class="video-card" href="#/videos/${s.id}">
+      <div class="thumb">${id ? `<img src="${youtubeThumb(id)}" alt="" loading="lazy">` : ''}
+        <span class="kind ${s.kind}">${KIND_LABEL[s.kind]}</span></div>
+      <div class="info">
+        <div class="title">${esc(describeSubmission(s))}</div>
+        <div class="meta">${esc(nameOf(s.owner_id))} · ${fmtDate(s.created_at)}</div>
+        ${s.memo ? `<div class="memo-line">${esc(s.memo)}</div>` : ''}
+        <div class="pills">
+          <span class="pill ${st.done ? 'ok' : 'wait'}">${st.done ? '✅ 피드백 완료' : '⏳ 피드백 대기'}</span>
+          ${peer}${mine}
+          ${s.plan_images.length ? `<span class="pill plain">🖼 지도안 ${s.plan_images.length}장</span>` : ''}
+        </div>
+      </div>
+    </a>`;
+}
+
+// ---------------------------------------------------------------------
+// 공개 대상(볼 수 있는 사람) 고르기 — 올리기·수정에서 함께 사용
+// ---------------------------------------------------------------------
+function viewerPicker(selected = []) {
+  const candidates = state.members.filter((m) => m.id !== myId() && m.role !== 'admin');
+  const adminNames = admins().map((m) => esc(m.name)).join(', ') || '없음';
+  return `
+    <div class="viewer-picker">
+      <p class="hint">🔒 <b>관리자</b>(${adminNames})는 항상 볼 수 있어요. 그 밖에 이 영상을 볼 사람을 골라 주세요.</p>
+      ${candidates.length ? `
+        <div class="picker-tools">
+          <input type="search" class="picker-search" placeholder="이름으로 찾기">
+          <button type="button" class="btn small" data-all="1">모두 선택</button>
+          <button type="button" class="btn small" data-all="0">모두 해제</button>
+        </div>
+        <div class="picker-list">
+          ${candidates.map((m) => `
+            <label class="pick" data-name="${esc(m.name)}">
+              <input type="checkbox" name="viewer" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}>
+              <span>${esc(m.name)}</span>
+            </label>`).join('')}
+        </div>
+        <p class="muted picker-count"></p>`
+      : '<p class="muted">아직 다른 회원이 없어요. 관리자만 볼 수 있어요.</p>'}
+    </div>`;
+}
+
+function bindViewerPicker(root) {
+  const count = $('.picker-count', root);
+  const update = () => {
+    if (count) count.textContent = `${$$('input[name=viewer]:checked', root).length}명 선택됨`;
+  };
+  $$('[data-all]', root).forEach((b) => {
+    b.onclick = () => {
+      $$('.pick', root).filter((p) => !p.hidden).forEach((p) => { p.querySelector('input').checked = b.dataset.all === '1'; });
+      update();
+    };
+  });
+  const search = $('.picker-search', root);
+  if (search) {
+    search.oninput = () => {
+      const q = search.value.trim();
+      $$('.pick', root).forEach((p) => { p.hidden = q && !p.dataset.name.includes(q); });
+    };
+  }
+  root.addEventListener('change', update);
+  update();
+}
+
+const pickedViewers = (root) => $$('input[name=viewer]:checked', root).map((i) => i.value);
+
+// ---------------------------------------------------------------------
+// 영상 올리기
+// ---------------------------------------------------------------------
+export async function create(view) {
+  const units = Array.from({ length: config.maxUnit || 12 }, (_, i) => i + 1);
+  view.innerHTML = `
+    <div class="page-head"><h1>내 영상 올리기</h1></div>
+    <form class="card form" id="video-form" novalidate>
+      <fieldset>
+        <legend><span class="step">1</span> 어떤 영상인가요?</legend>
+        <div class="choice-row">
+          <label class="choice"><input type="radio" name="kind" value="lesson" required><span>🧑‍🏫 수업 실연</span></label>
+          <label class="choice"><input type="radio" name="kind" value="interview"><span>🎤 면접</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="only-lesson" hidden>
+        <legend><span class="step">2</span> 수업 실연 정보</legend>
+        <div class="choice-row">
+          <label class="choice"><input type="radio" name="school_level" value="middle"><span>중학교</span></label>
+          <label class="choice"><input type="radio" name="school_level" value="high"><span>고등학교</span></label>
+        </div>
+        <div class="grid-2">
+          <label>과목
+            <select name="subject_select"><option value="">학교급을 먼저 고르세요</option></select>
+          </label>
+          <label>단원
+            <select name="unit"><option value="">선택</option>${units.map((u) => `<option value="${u}">${u}단원</option>`).join('')}</select>
+          </label>
+        </div>
+        <label class="subject-custom" hidden>과목 직접 입력<input name="subject_custom" maxlength="40" placeholder="예: 사회②"></label>
+      </fieldset>
+
+      <fieldset class="only-interview" hidden>
+        <legend><span class="step">2</span> 면접 정보</legend>
+        <label>면접 레시피 몇 쪽(페이지)의 내용인가요?
+          <input name="recipe_page" maxlength="30" placeholder="예: 23  또는  23~25"></label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="step">3</span> 유튜브 영상 링크</legend>
+        <label>유튜브에 <b>'일부 공개'</b>로 올린 영상의 링크를 붙여 넣으세요
+          <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
+        <div class="yt-preview muted"></div>
+        <p class="hint">'일부 공개'로 올리는 방법은 <a href="#/guide" target="_blank">이용 가이드</a>를 보세요. '비공개'로 올리면 다른 사람이 볼 수 없어요.</p>
+      </fieldset>
+
+      <fieldset class="only-lesson" hidden>
+        <legend><span class="step">4</span> 지도안 사진도 올릴까요?</legend>
+        <div class="choice-row">
+          <label class="choice"><input type="radio" name="with_plan" value="no" checked><span>안 올릴래요</span></label>
+          <label class="choice"><input type="radio" name="with_plan" value="yes"><span>📷 올릴게요</span></label>
+        </div>
+        <div class="plan-upload" hidden>
+          <input type="file" name="plan_files" accept="image/*" multiple>
+          <p class="hint">지도안을 찍은 사진을 골라 주세요 (최대 10장). 큰 사진은 자동으로 줄여서 올려요.</p>
+          <div class="previews"></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="step step-viewers">5</span> 누가 볼 수 있나요?</legend>
+        ${viewerPicker()}
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="step step-memo">6</span> 메모 <span class="muted">(선택)</span></legend>
+        <textarea name="memo" rows="3" maxlength="500" placeholder="예: 도입 부분 동기유발이 어색한지 봐 주세요"></textarea>
+      </fieldset>
+
+      <p class="error-text" id="form-error" role="alert"></p>
+      <div class="form-actions">
+        <a class="btn ghost" href="#/videos">취소</a>
+        <button class="btn primary" type="submit">영상 올리기</button>
+      </div>
+    </form>`;
+
+  const form = $('#video-form', view);
+  const field = (name) => form.elements[name];
+  let planFiles = [];
+
+  const refresh = () => {
+    const kind = form.kind.value;
+    $$('.only-lesson', form).forEach((el) => { el.hidden = kind !== 'lesson'; });
+    $$('.only-interview', form).forEach((el) => { el.hidden = kind !== 'interview'; });
+    // 면접일 때는 단계 번호를 하나 당겨서 보여 줌
+    $('.step-viewers', form).textContent = kind === 'interview' ? '4' : '5';
+    $('.step-memo', form).textContent = kind === 'interview' ? '5' : '6';
+    $('.plan-upload', form).hidden = form.with_plan.value !== 'yes';
+    $('.subject-custom', form).hidden = field('subject_select').value !== '__custom';
+  };
+
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'school_level') {
+      const list = config.subjects?.[e.target.value] || [];
+      field('subject_select').innerHTML = `<option value="">과목 선택</option>${list.map((s) =>
+        `<option>${esc(s)}</option>`).join('')}<option value="__custom">기타 (직접 입력)</option>`;
+    }
+    refresh();
+  });
+
+  const ytBox = $('.yt-preview', form);
+  field('youtube_url').addEventListener('input', () => {
+    const value = field('youtube_url').value.trim();
+    const id = youtubeId(value);
+    ytBox.innerHTML = !value ? ''
+      : id ? `<div class="yt-ok"><img src="${youtubeThumb(id)}" alt=""><span>✅ 유튜브 링크를 확인했어요</span></div>`
+        : '<span class="error-text">유튜브 영상 링크가 아닌 것 같아요. 유튜브의 <b>공유 → 링크 복사</b>로 받은 주소를 붙여 넣어 주세요.</span>';
+  });
+
+  field('plan_files').addEventListener('change', () => {
+    planFiles = [...field('plan_files').files].slice(0, 10);
+    if (field('plan_files').files.length > 10) toast('사진은 최대 10장까지 올릴 수 있어요. 앞의 10장만 올려요.', 'error');
+    $('.previews', form).innerHTML = planFiles.map((f) =>
+      `<figure><img src="${URL.createObjectURL(f)}" alt=""><figcaption>${fileSize(f.size)}</figcaption></figure>`).join('');
+  });
+
+  bindViewerPicker(form);
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const errorBox = $('#form-error', form);
+    errorBox.textContent = '';
+    const kind = form.kind.value;
+    const row = { kind, memo: field('memo').value.trim() || null };
+    const fail = (msg) => { errorBox.textContent = msg; };
+
+    if (!kind) return fail('수업 실연인지 면접인지 골라 주세요.');
+    if (kind === 'lesson') {
+      row.school_level = form.school_level.value;
+      row.subject = field('subject_select').value === '__custom'
+        ? field('subject_custom').value.trim() : field('subject_select').value;
+      row.unit = Number(field('unit').value) || null;
+      if (!row.school_level) return fail('중학교인지 고등학교인지 골라 주세요.');
+      if (!row.subject) return fail('과목을 골라 주세요.');
+      if (!row.unit) return fail('단원을 골라 주세요.');
+    } else {
+      row.recipe_page = field('recipe_page').value.trim();
+      if (!row.recipe_page) return fail('면접 레시피 몇 쪽인지 적어 주세요.');
+    }
+    const ytid = youtubeId(field('youtube_url').value);
+    if (!ytid) return fail('올바른 유튜브 영상 링크를 붙여 넣어 주세요.');
+    row.youtube_url = youtubeUrl(ytid);
+    const withPlan = kind === 'lesson' && form.with_plan.value === 'yes';
+    if (withPlan && !planFiles.length) return fail('지도안 사진을 골라 주세요. (안 올리려면 "안 올릴래요"를 선택)');
+    const viewers = pickedViewers(form);
+
+    withBusy(form.querySelector('button[type=submit]'), async () => {
+      const id = crypto.randomUUID();
+      const uploaded = [];
+      try {
+        if (withPlan) {
+          for (const [i, original] of planFiles.entries()) {
+            const file = await shrinkImage(original);
+            const path = `${myId()}/${id}/${storageName(i, file.name)}`;
+            const { error } = await sb.storage.from('plans').upload(path, file, { contentType: file.type || 'image/jpeg' });
+            if (error) throw error;
+            uploaded.push(path);
+          }
+        }
+        const { error } = await sb.from('submissions').insert({ id, ...row, plan_images: uploaded });
+        if (error) throw error;
+        if (viewers.length) {
+          const v = await sb.from('submission_viewers').insert(viewers.map((viewer_id) => ({ submission_id: id, viewer_id })));
+          if (v.error) {
+            toast('영상은 올렸지만 공개 대상 저장에 실패했어요. 상세 화면에서 다시 지정해 주세요.', 'error');
+          }
+        }
+        toast('영상을 올렸어요!');
+        go(`/videos/${id}`);
+      } catch (error) {
+        removeFiles('plans', uploaded).catch(() => {});
+        showError(error);
+      }
+    });
+  };
+}
+
+// ---------------------------------------------------------------------
+// 상세 + 피드백
+// ---------------------------------------------------------------------
+export async function detail(view, { params, rerender }) {
+  const { data: s, error } = await sb.from('submissions')
+    .select('*, submission_viewers(viewer_id), feedbacks(*)')
+    .eq('id', params.id).maybeSingle();
+  if (error) throw error;
+  if (!s) {
+    view.innerHTML = `<div class="card narrow"><h1>영상을 볼 수 없어요</h1>
+      <p class="muted">지워졌거나, 나에게 공개되지 않은 영상이에요.</p><a class="btn" href="#/videos">목록으로</a></div>`;
+    return;
+  }
+  const st = statusOf(s);
+  const isOwner = s.owner_id === myId();
+  const canDelete = isOwner || isAdmin();
+  const feedbacks = [...s.feedbacks].sort((a, b) => (b.by_admin - a.by_admin) || a.created_at.localeCompare(b.created_at));
+  const urls = await signedUrls('plans', s.plan_images).catch(() => ({}));
+
+  view.innerHTML = `
+    <a class="back" href="#/videos">‹ 영상 목록</a>
+    <div class="detail-head">
+      <span class="kind-badge ${s.kind}">${KIND_LABEL[s.kind]}</span>
+      <h1>${esc(describeSubmission(s))}</h1>
+      <p class="muted">${esc(nameOf(s.owner_id))} · ${fmtDate(s.created_at)}</p>
+    </div>
+
+    <div class="status-banner ${st.done ? 'ok' : 'wait'}">
+      ${st.done
+        ? `✅ <b>피드백 완료</b> — ${st.adminFeedback.map((f) => `${esc(nameOf(f.author_id))} (${fmtDate(f.created_at, false)})`).join(', ')}`
+        : '⏳ <b>피드백 대기 중</b> — 관리자의 피드백 영상을 기다리고 있어요.'}
+    </div>
+
+    <div class="detail-grid">
+      <div class="detail-main">
+        <section class="card">${youtubeEmbed(s.youtube_url)}
+          ${s.memo ? `<div class="memo"><b>메모</b><p>${linkify(s.memo)}</p></div>` : ''}
+        </section>
+        ${s.plan_images.length ? `
+        <section class="card">
+          <h2>지도안 사진 <span class="muted">(${s.plan_images.length}장 · 누르면 크게 보여요)</span></h2>
+          <div class="gallery">${s.plan_images.map((p, i) => urls[p]
+            ? `<a href="${urls[p]}" target="_blank" rel="noopener"><img src="${urls[p]}" alt="지도안 ${i + 1}"></a>`
+            : '<div class="img-missing">사진을 불러오지 못했어요</div>').join('')}</div>
+        </section>` : ''}
+
+        <section class="card" id="feedback-section">
+          <h2>피드백 <span class="muted">(${feedbacks.length})</span></h2>
+          ${feedbacks.length ? feedbacks.map((f) => feedbackItem(f)).join('') : '<p class="empty">아직 피드백이 없어요.</p>'}
+          ${isOwner ? '' : feedbackForm()}
+        </section>
+      </div>
+
+      <aside class="detail-side">
+        <section class="card">
+          <h2>볼 수 있는 사람 · 피드백 현황</h2>
+          <ul class="viewer-status">
+            <li><span>🔒 관리자</span><span class="pill ${st.done ? 'ok' : 'wait'}">${st.done ? '완료' : '대기'}</span></li>
+            ${st.viewers.map((id) => `
+              <li><span>${esc(nameOf(id))}</span>
+              <span class="pill ${st.viewerDone.includes(id) ? 'ok' : 'wait'}">${st.viewerDone.includes(id) ? '✅ 피드백 완료' : '아직'}</span></li>`).join('')}
+          </ul>
+          ${!st.viewers.length ? '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>' : ''}
+          ${isOwner ? `
+            <button class="btn small" id="edit-viewers">공개 대상 바꾸기</button>
+            <div id="viewer-editor" hidden>${viewerPicker(st.viewers)}
+              <div class="form-actions"><button class="btn ghost small" id="cancel-viewers">취소</button>
+              <button class="btn primary small" id="save-viewers">저장</button></div>
+            </div>` : ''}
+        </section>
+        ${canDelete ? `<button class="btn danger-outline full" id="delete-video">이 영상 기록 지우기</button>
+          <p class="muted tiny">사이트의 기록만 지워져요. 유튜브 영상은 유튜브에서 직접 지워야 해요.</p>` : ''}
+      </aside>
+    </div>`;
+
+  // 공개 대상 바꾸기
+  if (isOwner) {
+    const editor = $('#viewer-editor', view);
+    bindViewerPicker(editor);
+    $('#edit-viewers', view).onclick = () => { editor.hidden = false; $('#edit-viewers', view).hidden = true; };
+    $('#cancel-viewers', view).onclick = () => { editor.hidden = true; $('#edit-viewers', view).hidden = false; };
+    $('#save-viewers', view).onclick = (e) => withBusy(e.target, async () => {
+      const next = pickedViewers(editor);
+      const add = next.filter((id) => !st.viewers.includes(id));
+      const remove = st.viewers.filter((id) => !next.includes(id));
+      try {
+        if (remove.length) {
+          const r = await sb.from('submission_viewers').delete().eq('submission_id', s.id).in('viewer_id', remove);
+          if (r.error) throw r.error;
+        }
+        if (add.length) {
+          const r = await sb.from('submission_viewers').insert(add.map((viewer_id) => ({ submission_id: s.id, viewer_id })));
+          if (r.error) throw r.error;
+        }
+        toast('공개 대상을 바꿨어요.');
+        rerender();
+      } catch (err) {
+        showError(err);
+      }
+    });
+  }
+
+  // 영상 지우기
+  if (canDelete) {
+    $('#delete-video', view).onclick = (e) => {
+      if (!confirm('이 영상 기록과 모든 피드백, 지도안 사진을 지울까요? 되돌릴 수 없어요.')) return;
+      withBusy(e.target, async () => {
+        try {
+          await removeFiles('plans', s.plan_images);
+          const { error: err } = await sb.from('submissions').delete().eq('id', s.id);
+          if (err) throw err;
+          toast('지웠어요.');
+          go('/videos');
+        } catch (err) {
+          showError(err);
+        }
+      });
+    };
+  }
+
+  // 피드백 지우기
+  $$('[data-delete-feedback]', view).forEach((b) => {
+    b.onclick = () => {
+      if (!confirm('이 피드백을 지울까요?')) return;
+      withBusy(b, async () => {
+        const { error: err } = await sb.from('feedbacks').delete().eq('id', b.dataset.deleteFeedback);
+        if (err) return showError(err);
+        toast('피드백을 지웠어요.');
+        rerender();
+      });
+    };
+  });
+
+  // 피드백 남기기
+  const form = $('#feedback-form', view);
+  if (form) {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const errorBox = $('#feedback-error', form);
+      errorBox.textContent = '';
+      const link = form.youtube_url.value.trim();
+      const body = form.body.value.trim();
+      const ytid = link ? youtubeId(link) : null;
+      if (link && !ytid) return (errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.');
+      if (isAdmin() && !ytid) return (errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.');
+      if (!ytid && !body) return (errorBox.textContent = '영상 링크나 글 중 하나는 적어 주세요.');
+      withBusy(form.querySelector('button[type=submit]'), async () => {
+        const { error: err } = await sb.from('feedbacks').insert({
+          submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null,
+        });
+        if (err) return showError(err);
+        toast(isAdmin() ? '피드백을 올렸어요. 이 영상은 이제 "피드백 완료"예요.' : '피드백을 남겼어요.');
+        rerender();
+      });
+    };
+  }
+}
+
+function feedbackItem(f) {
+  const mine = f.author_id === myId();
+  return `
+    <article class="feedback ${f.by_admin ? 'by-admin' : ''}">
+      <header>
+        <b>${esc(nameOf(f.author_id))}</b>
+        ${f.by_admin ? '<span class="tag admin">관리자</span>' : ''}
+        ${f.youtube_url ? '<span class="tag">🎬 영상 피드백</span>' : '<span class="tag">✍️ 글 피드백</span>'}
+        <span class="muted">${fmtDate(f.created_at)}</span>
+        ${mine || isAdmin() ? `<button class="link-btn danger" data-delete-feedback="${f.id}">지우기</button>` : ''}
+      </header>
+      ${f.youtube_url ? youtubeEmbed(f.youtube_url) : ''}
+      ${f.body ? `<p class="feedback-body">${linkify(f.body)}</p>` : ''}
+    </article>`;
+}
+
+function feedbackForm() {
+  const admin = isAdmin();
+  return `
+    <form class="feedback-form" id="feedback-form">
+      <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
+      <p class="hint">${admin
+        ? '피드백 영상을 유튜브에 <b>일부 공개</b>로 올리고 링크를 붙여 넣으세요. 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
+        : '영상 링크나 글 중 하나 이상 적어 주세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
+      <label>피드백 영상 유튜브 링크 ${admin ? '<span class="req">(필수)</span>' : '<span class="muted">(선택)</span>'}
+        <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
+      <label>${admin ? '한 줄 코멘트' : '글 피드백'} <span class="muted">(선택)</span>
+        <textarea name="body" rows="${admin ? 2 : 4}" maxlength="3000" placeholder="${admin ? '예: 전개 2 활동 설명 부분을 중점적으로 보세요' : '좋았던 점, 고치면 좋을 점을 적어 주세요'}"></textarea></label>
+      <p class="error-text" id="feedback-error" role="alert"></p>
+      <div class="form-actions"><button class="btn primary" type="submit">${admin ? '피드백 올리기 (완료 처리)' : '피드백 남기기'}</button></div>
+    </form>`;
+}

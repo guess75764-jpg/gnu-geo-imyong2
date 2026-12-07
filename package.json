@@ -1,0 +1,14 @@
+{
+  "name": "gnu-geo-imyong2",
+  "version": "1.0.0",
+  "description": "경상대 지리 중등 임용 2차 영상 피드백 사이트",
+  "scripts": {
+    "serve": "python3 -m http.server 5500 --bind 127.0.0.1",
+    "test:db": "node --test tests/permissions.test.mjs"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "supabase": "^3.5.0"
+  },
+  "private": true
+}

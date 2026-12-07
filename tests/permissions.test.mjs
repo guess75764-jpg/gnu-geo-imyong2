@@ -1,0 +1,229 @@
+// 권한 규칙 테스트 — 로컬 Supabase(npx supabase start)가 켜져 있어야 합니다.
+// 실행: npm run test:db
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createClient } from '@supabase/supabase-js';
+
+const URL = process.env.SUPABASE_URL || 'http://127.0.0.1:54321';
+const KEY = process.env.SUPABASE_KEY;
+if (!KEY) throw new Error('SUPABASE_KEY 환경 변수가 필요합니다 (npx supabase status 의 PUBLISHABLE_KEY).');
+
+const run = Date.now().toString(36);
+const client = () => createClient(URL, KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+async function signUp(label, name) {
+  const c = client();
+  const email = `${label}-${run}@test.local`;
+  const { data, error } = await c.auth.signUp({ email, password: 'pass1234', options: { data: { name } } });
+  assert.ifError(error);
+  assert.ok(data.session, '이메일 확인 없이 바로 로그인되어야 함');
+  return { c, id: data.user.id, email };
+}
+
+const png = new Blob([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' });
+
+test('권한 규칙 전체 흐름', async (t) => {
+  // 테스트용 DB는 비어 있다고 가정(npx supabase db reset 후 실행) — 첫 가입자가 관리자
+  const admin = await signUp('admin', '관리자');
+  const A = await signUp('a', '학생A');
+  const B = await signUp('b', '학생B');
+  const C = await signUp('c', '학생C');
+
+  await t.test('첫 가입자는 관리자, 나머지는 학생', async () => {
+    const { data } = await A.c.from('profiles').select('id, role');
+    const role = Object.fromEntries(data.map((p) => [p.id, p.role]));
+    assert.equal(role[admin.id], 'admin');
+    assert.equal(role[A.id], 'student');
+    assert.equal(role[B.id], 'student');
+  });
+
+  await t.test('학생은 자기 역할을 관리자로 바꿀 수 없다', async () => {
+    const { error } = await A.c.from('profiles').update({ role: 'admin' }).eq('id', A.id);
+    assert.ok(error, '오류가 나야 함');
+    const { data } = await A.c.from('profiles').select('role').eq('id', A.id).single();
+    assert.equal(data.role, 'student');
+  });
+
+  await t.test('본인 이름은 바꿀 수 있다', async () => {
+    const { error } = await A.c.from('profiles').update({ name: '학생A2' }).eq('id', A.id);
+    assert.ifError(error);
+    const { data } = await B.c.from('profiles').select('name').eq('id', A.id).single();
+    assert.equal(data.name, '학생A2');
+  });
+
+  const sid = crypto.randomUUID();
+  const imgPath = `${A.id}/${sid}/0-test.png`;
+
+  await t.test('A가 지도안 사진과 함께 영상을 올리고 B만 지정', async () => {
+    const up = await A.c.storage.from('plans').upload(imgPath, png);
+    assert.ifError(up.error);
+    const { error } = await A.c.from('submissions').insert({
+      id: sid, kind: 'lesson', school_level: 'high', subject: '한국지리', unit: 3,
+      youtube_url: 'https://youtu.be/dQw4w9WgXcQ', plan_images: [imgPath],
+    });
+    assert.ifError(error);
+    const v = await A.c.from('submission_viewers').insert([{ submission_id: sid, viewer_id: B.id }]);
+    assert.ifError(v.error);
+  });
+
+  await t.test('수업 실연인데 단원이 없으면 저장되지 않는다', async () => {
+    const { error } = await A.c.from('submissions').insert({
+      kind: 'lesson', school_level: 'high', subject: '한국지리', youtube_url: 'https://youtu.be/dQw4w9WgXcQ',
+    });
+    assert.ok(error);
+  });
+
+  await t.test('B와 관리자는 보이고 C는 안 보인다', async () => {
+    const b = await B.c.from('submissions').select('id').eq('id', sid);
+    const c = await C.c.from('submissions').select('id').eq('id', sid);
+    const ad = await admin.c.from('submissions').select('id').eq('id', sid);
+    assert.equal(b.data.length, 1);
+    assert.equal(c.data.length, 0);
+    assert.equal(ad.data.length, 1);
+  });
+
+  await t.test('지도안 사진도 B와 관리자만 열 수 있다', async () => {
+    assert.ifError((await B.c.storage.from('plans').download(imgPath)).error);
+    assert.ifError((await admin.c.storage.from('plans').download(imgPath)).error);
+    assert.ok((await C.c.storage.from('plans').download(imgPath)).error);
+  });
+
+  await t.test('남의 폴더에는 사진을 올릴 수 없다', async () => {
+    const { error } = await C.c.storage.from('plans').upload(`${A.id}/${sid}/x.png`, png);
+    assert.ok(error);
+  });
+
+  await t.test('C는 피드백을 남길 수 없고, B는 글 피드백을 남길 수 있다', async () => {
+    const c = await C.c.from('feedbacks').insert({ submission_id: sid, body: '몰래 피드백' });
+    assert.ok(c.error);
+    const b = await B.c.from('feedbacks').insert({ submission_id: sid, body: '도입이 좋아요' });
+    assert.ifError(b.error);
+  });
+
+  await t.test('학생이 "관리자 피드백"인 척할 수 없다', async () => {
+    const { data, error } = await B.c.from('feedbacks')
+      .insert({ submission_id: sid, youtube_url: 'https://youtu.be/bbbbbbbbbbb', by_admin: true })
+      .select('id, by_admin').single();
+    assert.ifError(error);
+    assert.equal(data.by_admin, false);
+    const upd = await B.c.from('feedbacks').update({ by_admin: true }).eq('id', data.id).select('by_admin').single();
+    assert.equal(upd.data?.by_admin ?? false, false);
+    await B.c.from('feedbacks').delete().eq('id', data.id);
+  });
+
+  await t.test('관리자 피드백은 유튜브 링크가 있어야 한다', async () => {
+    const noLink = await admin.c.from('feedbacks').insert({ submission_id: sid, body: '글만' });
+    assert.ok(noLink.error);
+    const ok = await admin.c.from('feedbacks').insert({
+      submission_id: sid, youtube_url: 'https://youtu.be/aaaaaaaaaaa', body: '전체 피드백',
+    }).select('by_admin').single();
+    assert.ifError(ok.error);
+    assert.equal(ok.data.by_admin, true);
+  });
+
+  await t.test('A(주인)는 피드백 2개와 공개 대상 B를 본다', async () => {
+    const f = await A.c.from('feedbacks').select('author_id, youtube_url').eq('submission_id', sid);
+    assert.equal(f.data.length, 2);
+    const v = await A.c.from('submission_viewers').select('viewer_id').eq('submission_id', sid);
+    assert.deepEqual(v.data.map((x) => x.viewer_id), [B.id]);
+  });
+
+  await t.test('다른 사람 영상의 공개 대상은 바꿀 수 없다', async () => {
+    const r = await B.c.from('submission_viewers').insert({ submission_id: sid, viewer_id: C.id });
+    assert.ok(r.error);
+    const r2 = await C.c.from('submission_viewers').insert({ submission_id: sid, viewer_id: C.id });
+    assert.ok(r2.error);
+  });
+
+  await t.test('공지는 관리자만 쓰고 회원은 읽는다', async () => {
+    const a = await A.c.from('notices').insert({ title: '학생 공지' });
+    assert.ok(a.error);
+    const nid = crypto.randomUUID();
+    const up = await admin.c.storage.from('board').upload(`notices/${nid}/0.pdf`, new Blob(['%PDF'], { type: 'application/pdf' }));
+    assert.ifError(up.error);
+    const ad = await admin.c.from('notices').insert({ id: nid, title: '1차 합격 축하', files: [{ path: `notices/${nid}/0.pdf`, name: '안내.pdf' }] });
+    assert.ifError(ad.error);
+    const read = await A.c.from('notices').select('title');
+    assert.equal(read.data.length, 1);
+    assert.ifError((await A.c.storage.from('board').download(`notices/${nid}/0.pdf`)).error);
+    const aUp = await A.c.storage.from('board').upload(`notices/${nid}/1.pdf`, new Blob(['x']));
+    assert.ok(aUp.error, '학생은 공지 첨부파일을 올릴 수 없음');
+  });
+
+  await t.test('문제는 회원 누구나 올리고, 지우기는 본인·관리자만', async () => {
+    const pid = crypto.randomUUID();
+    const up = await A.c.storage.from('board').upload(`problems/${A.id}/${pid}/0.png`, png);
+    assert.ifError(up.error);
+    const bad = await A.c.storage.from('board').upload(`problems/${B.id}/${pid}/0.png`, png);
+    assert.ok(bad.error);
+    const ins = await A.c.from('problems').insert({ id: pid, category: 'interview', title: '교직관 질문' });
+    assert.ifError(ins.error);
+    const seen = await B.c.from('problems').select('id').eq('id', pid);
+    assert.equal(seen.data.length, 1);
+    await B.c.from('problems').delete().eq('id', pid);
+    assert.equal((await A.c.from('problems').select('id').eq('id', pid)).data.length, 1, 'B는 지울 수 없음');
+    await admin.c.from('problems').delete().eq('id', pid);
+    assert.equal((await A.c.from('problems').select('id').eq('id', pid)).data.length, 0, '관리자는 지울 수 있음');
+  });
+
+  await t.test('관리자 기능은 학생이 쓸 수 없다', async () => {
+    assert.ok((await A.c.rpc('admin_list_members')).error);
+    assert.ok((await A.c.rpc('admin_set_role', { target: A.id, new_role: 'admin' })).error);
+    assert.ok((await A.c.rpc('admin_delete_member', { target: B.id })).error);
+    assert.ok((await A.c.rpc('admin_reset_password', { target: B.id, temp_password: 'hacked1' })).error);
+  });
+
+  await t.test('관리자는 회원 목록(이메일 포함)을 본다', async () => {
+    const { data, error } = await admin.c.rpc('admin_list_members');
+    assert.ifError(error);
+    assert.equal(data.length, 4);
+    assert.ok(data.some((m) => m.email === A.email));
+  });
+
+  await t.test('관리자가 다른 회원을 관리자로 지정/해제', async () => {
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: C.id, new_role: 'admin' })).error);
+    assert.equal((await C.c.from('submissions').select('id').eq('id', sid)).data.length, 1, '관리자가 되면 모든 영상이 보임');
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: C.id, new_role: 'student' })).error);
+    assert.equal((await C.c.from('submissions').select('id').eq('id', sid)).data.length, 0);
+  });
+
+  await t.test('임시 비밀번호로 로그인할 수 있다', async () => {
+    assert.ifError((await admin.c.rpc('admin_reset_password', { target: C.id, temp_password: 'temp5678' })).error);
+    const c2 = client();
+    const { error } = await c2.auth.signInWithPassword({ email: C.email, password: 'temp5678' });
+    assert.ifError(error);
+    const old = await client().auth.signInWithPassword({ email: C.email, password: 'pass1234' });
+    assert.ok(old.error, '예전 비밀번호는 안 됨');
+  });
+
+  await t.test('관리자가 회원을 탈퇴시키면 로그인도 안 되고 기록도 지워진다', async () => {
+    const fb = await C.c.from('problems').insert({ category: 'etc', title: 'C의 문제' });
+    assert.ifError(fb.error);
+    assert.ifError((await admin.c.rpc('admin_delete_member', { target: C.id })).error);
+    const { data } = await admin.c.from('profiles').select('id').eq('id', C.id);
+    assert.equal(data.length, 0);
+    assert.equal((await admin.c.from('problems').select('id').eq('author_id', C.id)).data.length, 0);
+    const login = await client().auth.signInWithPassword({ email: C.email, password: 'temp5678' });
+    assert.ok(login.error);
+  });
+
+  await t.test('관리자는 다른 사람의 지도안 사진을 지울 수 있다', async () => {
+    const { data, error } = await admin.c.storage.from('plans').remove([imgPath]);
+    assert.ifError(error);
+    assert.equal(data.length, 1);
+  });
+
+  await t.test('A가 영상을 지우면 피드백·공개 대상도 함께 지워진다', async () => {
+    assert.ifError((await A.c.from('submissions').delete().eq('id', sid)).error);
+    assert.equal((await admin.c.from('feedbacks').select('id').eq('submission_id', sid)).data.length, 0);
+    assert.equal((await admin.c.from('submission_viewers').select('viewer_id').eq('submission_id', sid)).data.length, 0);
+  });
+
+  await t.test('로그인하지 않은 사람은 아무것도 못 본다', async () => {
+    const anon = client();
+    for (const table of ['profiles', 'submissions', 'notices', 'problems', 'feedbacks']) {
+      const { data, error } = await anon.from(table).select('*');
+      assert.ok(error || data.length === 0, table);
+    }
+  });
+});
