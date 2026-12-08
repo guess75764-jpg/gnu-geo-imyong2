@@ -254,6 +254,44 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ifError((await A.c.from('submissions').delete().eq('id', sid2)).error);
   });
 
+  await t.test('메일 알림: 설정은 관리자만, 알림 요청은 영상 주인만 한 번', async () => {
+    // 설정 보기·저장·테스트·결과는 관리자만
+    for (const [fn, args] of [['admin_mail_config', {}], ['admin_mail_status', {}], ['admin_send_test_mail', {}],
+      ['admin_set_mail_config', { p_webhook_url: 'https://script.google.com/macros/s/x/exec', p_site_url: 'https://a.b/' }]]) {
+      assert.ok((await A.c.rpc(fn, args)).error, `회원은 ${fn} 못 씀`);
+      assert.ok((await client().rpc(fn, args)).error, `로그인 안 하면 ${fn} 못 씀`);
+    }
+    const cfg = (await admin.c.rpc('admin_mail_config')).data[0];
+    assert.match(cfg.secret, /^[0-9a-f]{64}$/, '비밀 문구가 자동으로 만들어져 있음');
+    assert.equal(cfg.webhook_url, null, '처음엔 연결 안 됨');
+    assert.ok((await admin.c.rpc('admin_send_test_mail')).error, '연결 전에는 테스트 메일 못 보냄');
+    assert.ok((await admin.c.rpc('admin_set_mail_config', { p_webhook_url: 'https://evil.example.com/exec', p_site_url: null })).error, 'Apps Script 주소가 아니면 거절');
+    assert.ok((await A.c.schema('private').from('mail_config').select('*')).error, 'private 스키마는 밖에서 못 봄');
+
+    const sid3 = crypto.randomUUID();
+    assert.ifError((await A.c.from('submissions').insert({ id: sid3, kind: 'interview', recipe_page: '3', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    assert.ifError((await A.c.from('submission_viewers').insert({ submission_id: sid3, viewer_id: B.id })).error);
+    assert.equal((await A.c.rpc('notify_new_submission', { p_submission: sid3 })).data, 0, '연결 전에는 보내지 않음');
+
+    assert.ifError((await admin.c.rpc('admin_set_mail_config', { p_webhook_url: 'https://script.google.com/macros/s/AKfy_TEST-1/exec', p_site_url: 'https://example.github.io/site/' })).error);
+    assert.equal((await B.c.rpc('notify_new_submission', { p_submission: sid3 })).data, 0, '영상 주인이 아니면 0');
+    assert.ok((await client().rpc('notify_new_submission', { p_submission: sid3 })).error, '로그인 안 하면 못 씀');
+    assert.equal((await A.c.rpc('notify_new_submission', { p_submission: sid3 })).data, 2, '관리자 + 지정한 B = 2명');
+    assert.equal((await A.c.rpc('notify_new_submission', { p_submission: sid3 })).data, 0, '같은 영상은 한 번만');
+    const log = (await admin.c.rpc('admin_mail_status')).data;
+    assert.equal(log[0].kind, 'new_submission');
+    assert.equal(log[0].recipients, 2);
+    // 관리자 피드백: 메일 요청이 실패해도 피드백 저장은 됨
+    assert.ifError((await admin.c.from('feedbacks').insert({ submission_id: sid3, youtube_url: 'https://youtu.be/aaaaaaaaaaa' })).error);
+    assert.equal((await admin.c.rpc('admin_mail_status')).data[0].kind, 'admin_feedback', '관리자 피드백은 자동으로 알림');
+    assert.ifError((await B.c.from('feedbacks').insert({ submission_id: sid3, body: '동료 피드백' })).error);
+    assert.equal((await admin.c.rpc('admin_mail_status')).data[0].kind, 'admin_feedback', '동료 피드백은 메일 안 감');
+    assert.ok((await admin.c.rpc('admin_send_test_mail')).data > 0, '연결 후 테스트 메일 요청');
+    assert.ifError((await admin.c.rpc('admin_set_mail_config', { p_webhook_url: '', p_site_url: null })).error, '끄기');
+    assert.equal((await admin.c.rpc('admin_mail_config')).data[0].webhook_url, null);
+    assert.ifError((await A.c.from('submissions').delete().eq('id', sid3)).error);
+  });
+
   await t.test('관리자 기능은 학생이 쓸 수 없다', async () => {
     assert.ok((await A.c.rpc('admin_list_members')).error);
     assert.ok((await A.c.rpc('admin_set_role', { target: A.id, new_role: 'admin' })).error);

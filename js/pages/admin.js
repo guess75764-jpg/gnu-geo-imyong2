@@ -1,12 +1,13 @@
-// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기
+// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기 · 메일 알림
 import { $, $$, esc, fmtDate, toast, showError, withBusy } from '../util.js';
-import { sb, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL } from '../store.js';
+import { sb, state, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL } from '../store.js';
 import { noticeFormHtml, bindNoticeForm, readCounts } from './board.js';
 
 const TABS = [
   ['members', '회원 관리'],
   ['videos', '영상 공개 현황'],
   ['notices', '공지·자료 올리기'],
+  ['mail', '📧 메일 알림'],
 ];
 
 export async function page(view, ctx) {
@@ -19,6 +20,7 @@ export async function page(view, ctx) {
   if (tab === 'members') await members(body, ctx);
   if (tab === 'videos') await videos(body, ctx);
   if (tab === 'notices') await notices(body, ctx);
+  if (tab === 'mail') await mail(body, ctx);
 }
 
 // ---------------------------------------------------------------------
@@ -184,3 +186,190 @@ async function notices(body) {
   bindNoticeForm($('#notice-form', body), (id) => go(`/notices/${id}`));
 }
 
+// ---------------------------------------------------------------------
+// 📧 메일 알림 (관리자 Gmail + 구글 Apps Script)
+// ---------------------------------------------------------------------
+const MAIL_KIND = { new_submission: '영상 올림 → 피드백 부탁', admin_feedback: '관리자 피드백 도착', test: '테스트' };
+
+// 관리자가 Apps Script에 붙여 넣을 코드 (비밀 문구가 들어 있어요)
+export function appsScriptCode(secret) {
+  return `// 경상대 지리 중등 임용 2차 — 메일 알림 (관리자님 Gmail로 보내요)
+// 사이트 관리자 화면에서 복사한 그대로 붙여 넣으세요. 아래 비밀 문구는 다른 사람에게 보여 주지 마세요.
+const SECRET = '${secret}';
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return reply({ ok: false, error: 'bad-request' });
+  }
+  if (req.secret !== SECRET) return reply({ ok: false, error: 'wrong-secret' });
+
+  const to = (req.to || [])
+    .filter((x) => typeof x === 'string' && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x))
+    .slice(0, 50);
+  let sent = 0;
+  let failed = 0;
+  for (const address of to) {
+    if (MailApp.getRemainingDailyQuota() < 1) { failed++; continue; } // 오늘 한도(100명) 초과
+    try {
+      MailApp.sendEmail({
+        to: address,
+        subject: String(req.subject || '').slice(0, 200),
+        body: String(req.body || '').slice(0, 5000),
+        name: String(req.from_name || '경상대 지리 임용 2차').slice(0, 50),
+      });
+      sent++;
+    } catch (err) {
+      failed++;
+    }
+  }
+  return reply({ ok: true, sent: sent, failed: failed, remaining: MailApp.getRemainingDailyQuota() });
+}
+
+function reply(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// (선택) 이 함수를 한 번 실행하면 Gmail 권한을 미리 허용할 수 있어요.
+function authorize() {
+  Logger.log('오늘 남은 메일: ' + MailApp.getRemainingDailyQuota());
+}
+`;
+}
+
+// 최근 보낸 메일의 결과를 사람 말로
+export function mailResult(r) {
+  if (r.error_msg) return ['fail', `연결 실패 (${r.error_msg})`];
+  if (r.timed_out) return ['fail', '응답이 없어요 (시간 초과)'];
+  if (r.status_code == null) return ['wait', '보내는 중… (잠시 뒤 새로고침)'];
+  if (r.status_code === 200 && r.content) {
+    try {
+      const j = JSON.parse(r.content);
+      if (j.ok) return ['ok', `✅ 보냄 ${j.sent}통${j.failed ? ` · 못 보냄 ${j.failed}통` : ''} · 오늘 남은 ${j.remaining}통`];
+      if (j.error === 'wrong-secret') return ['fail', '비밀 문구가 달라요. 2번 코드를 다시 붙여 넣고 새 버전으로 배포해 주세요.'];
+      return ['fail', `Apps Script 오류 (${j.error || '알 수 없음'})`];
+    } catch { /* JSON이 아니면 아래에서 */ }
+    if (/accounts\.google\.com|<html/i.test(r.content)) return ['fail', "Apps Script에 들어가지 못했어요. 3번에서 액세스를 '모든 사용자'로 배포했는지 확인해 주세요."];
+  }
+  if (r.status_code === 302) {
+    return /accounts\.google\.com/.test(r.location || '')
+      ? ['fail', "Apps Script에 들어가지 못했어요. 3번에서 액세스를 '모든 사용자'로 배포했는지 확인해 주세요."]
+      : ['ok', '✅ Apps Script에 전달됨 (메일함에서 확인해 주세요)'];
+  }
+  if (r.status_code === 404) return ['fail', '웹 앱 주소를 찾을 수 없어요. 3번의 웹 앱 URL을 다시 복사해 저장해 주세요.'];
+  return ['fail', `오류 (응답 ${r.status_code})`];
+}
+
+async function mail(body, { rerender }) {
+  const { data: cfgRows, error } = await sb.rpc('admin_mail_config');
+  if (error) {
+    body.innerHTML = `<section class="card"><h2>📧 메일 알림</h2>
+      <p class="status-banner wait">먼저 Supabase SQL Editor에서 <code>20261212000000_mail_notify.sql</code> 을 한 번 실행해 주세요. 그다음 이 화면에서 연결할 수 있어요.</p></section>`;
+    return;
+  }
+  const cfg = cfgRows[0];
+  const on = Boolean(cfg.webhook_url);
+  const { data: logs } = await sb.rpc('admin_mail_status');
+  const step = (n, title, html) => `<li class="mail-step"><h3><span class="step-no">${n}</span>${title}</h3>${html}</li>`;
+  const b = (t) => `<span class="ui">${t}</span>`;
+
+  body.innerHTML = `
+    <section class="card mail-head">
+      <h2>📧 메일 알림 ${on ? '<span class="pill ok">켜짐</span>' : '<span class="pill wait">아직 연결 안 됨</span>'}</h2>
+      <ul class="g-list">
+        <li>회원이 <b>영상을 올리면</b> → 관리자와 그 회원이 고른 사람에게 <b>“영상 피드백 부탁드립니다! 이름”</b> 메일</li>
+        <li><b>관리자 피드백</b>이 올라오면 → 영상을 올린 회원에게 <b>“피드백이 도착했어요!”</b> 메일</li>
+        <li>관리자님 <b>Gmail</b>로 보내요. 무료이고, <b>하루 100명</b>까지예요. 받는 사람은 가입할 때 쓴 이메일로 받아요.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>연결하기 <span class="muted">(처음 한 번만)</span></h2>
+      <ol class="mail-steps">
+        ${step(1, 'Apps Script 열기', `<p>관리자님 <b>구글 계정</b>으로 로그인한 상태에서 아래 버튼을 누르면 새 Apps Script가 열려요.</p>
+          <a class="btn" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">새 Apps Script 열기 ↗</a>
+          <p class="muted tiny">맨 위 '제목 없는 프로젝트'를 눌러 이름을 '임용 2차 메일 알림'처럼 바꿔 두면 나중에 찾기 쉬워요.</p>`)}
+        ${step(2, '코드 붙여 넣고 저장', `<p>원래 있던 코드(<code>function myFunction() {…}</code>)를 <b>모두 지우고</b>, 아래 코드를 붙여 넣은 뒤 저장(💾 또는 Ctrl+S)해요.</p>
+          <div class="code-box"><textarea id="mail-code" readonly rows="8" spellcheck="false">${esc(appsScriptCode(cfg.secret))}</textarea>
+          <button class="btn primary small" type="button" id="copy-code">코드 복사</button></div>
+          <p class="muted tiny">⚠️ 코드 안의 비밀 문구는 다른 사람에게 보여 주지 마세요. (채팅에도 붙여 넣지 마세요)</p>`)}
+        ${step(3, '웹 앱으로 배포', `<ol class="sub-steps">
+            <li>오른쪽 위 ${b('배포 (Deploy)')} → ${b('새 배포 (New deployment)')}</li>
+            <li>'유형 선택' 옆 ⚙️ → ${b('웹 앱 (Web app)')}</li>
+            <li>다음 사용자 인증 정보로 실행(Execute as): ${b('나 (Me)')}</li>
+            <li>액세스 권한이 있는 사용자(Who has access): ${b('모든 사용자 (Anyone)')} ← 꼭 이걸로!</li>
+            <li>${b('배포')} → ${b('액세스 승인')} → 관리자님 계정 선택</li>
+            <li>“Google에서 확인하지 않은 앱” 화면이 나오면 ${b('고급')} → ${b('…(으)로 이동(안전하지 않음)')} → ${b('허용')}<br>
+              <span class="muted tiny">관리자님이 직접 만든 코드라서 나오는 화면이에요. 이 코드는 관리자님 Gmail로 메일 보내기만 해요.</span></li>
+            <li>마지막 화면의 <b>웹 앱 URL</b>(<code>https://script.google.com/macros/s/…/exec</code>)을 복사</li>
+          </ol>`)}
+        ${step(4, '웹 앱 주소 저장', `<form id="mail-form" class="mail-form">
+            <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.webhook_url || '')}" autocomplete="off">
+            <button class="btn primary" type="submit">저장</button>
+            ${on ? '<button class="btn ghost" type="button" id="mail-off">메일 알림 끄기</button>' : ''}
+          </form><p class="error-text" id="mail-error" role="alert"></p>`)}
+        ${step(5, '테스트 메일 보내기', `<p>관리자님 이메일(${esc(state.session.user.email)})로 테스트 메일을 보내요. 1~2분 안에 메일함을 확인해 주세요. <b>스팸함</b>도 꼭 봐 주세요.</p>
+          <button class="btn" type="button" id="mail-test" ${on ? '' : 'disabled'}>📨 나에게 테스트 메일 보내기</button>`)}
+      </ol>
+    </section>
+
+    <section class="card">
+      <div class="row-between"><h2>최근 보낸 메일</h2><button class="btn ghost small" type="button" id="mail-refresh">새로고침</button></div>
+      ${logs && logs.length ? `<ul class="mail-log">${logs.map((r) => {
+        const [cls, text] = mailResult(r);
+        return `<li><span><b>${MAIL_KIND[r.kind] || esc(r.kind)}</b> <span class="muted">· ${r.recipients}명 · ${fmtDate(r.created_at)}</span></span>
+          <span class="mail-result ${cls}">${esc(text)}</span></li>`;
+      }).join('')}</ul>` : '<p class="empty">아직 보낸 메일이 없어요.</p>'}
+      <p class="muted tiny">메일이 안 오면: 스팸함 확인 → 4번 주소 확인 → 코드를 고쳤다면 ${b('배포')} → ${b('배포 관리')} → ✏️ → 버전 ${b('새 버전')} → ${b('배포')}.</p>
+    </section>`;
+
+  $('#copy-code', body).onclick = async () => {
+    const box = $('#mail-code', body);
+    try {
+      await navigator.clipboard.writeText(box.value);
+    } catch {
+      box.select();
+      document.execCommand('copy');
+    }
+    toast('코드를 복사했어요. Apps Script에 붙여 넣어 주세요.');
+  };
+  const form = $('#mail-form', body);
+  const errorBox = $('#mail-error', body);
+  const site = location.origin + location.pathname;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const url = form.elements.url.value.trim();
+    errorBox.textContent = '';
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) {
+      errorBox.textContent = '웹 앱 URL을 확인해 주세요. https://script.google.com/macros/s/…/exec 모양이어야 해요.';
+      return;
+    }
+    withBusy(form.querySelector('button[type=submit]'), async () => {
+      const { error: err } = await sb.rpc('admin_set_mail_config', { p_webhook_url: url, p_site_url: site });
+      if (err) return showError(err);
+      toast('저장했어요. 5번에서 테스트 메일을 보내 보세요.');
+      rerender();
+    });
+  };
+  const off = $('#mail-off', body);
+  if (off) {
+    off.onclick = () => {
+      if (!confirm('메일 알림을 끌까요? 다시 켜려면 웹 앱 주소를 다시 저장하면 돼요.')) return;
+      withBusy(off, async () => {
+        const { error: err } = await sb.rpc('admin_set_mail_config', { p_webhook_url: '', p_site_url: site });
+        if (err) return showError(err);
+        toast('메일 알림을 껐어요.');
+        rerender();
+      });
+    };
+  }
+  $('#mail-test', body).onclick = (e) => withBusy(e.target, async () => {
+    const { error: err } = await sb.rpc('admin_send_test_mail');
+    if (err) return showError(err);
+    toast('테스트 메일을 보냈어요. 잠시 뒤 아래 결과와 메일함을 확인해 주세요.');
+    setTimeout(rerender, 4000);
+  });
+  $('#mail-refresh', body).onclick = () => rerender();
+}

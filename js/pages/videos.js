@@ -328,6 +328,8 @@ export async function create(view) {
             toast('영상은 올렸지만 공개 대상 저장에 실패했어요. 상세 화면에서 다시 지정해 주세요.', 'error');
           }
         }
+        // 메일 알림 (관리자가 켜 둔 경우에만 가요. 실패해도 영상은 그대로)
+        Promise.resolve(sb.rpc('notify_new_submission', { p_submission: id })).catch(() => {});
         toast('영상을 올렸어요!');
         go(`/videos/${id}?new=1`);
       } catch (error) {

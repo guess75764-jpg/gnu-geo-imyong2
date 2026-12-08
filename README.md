@@ -37,6 +37,12 @@
 - 문제는 회원 누구나 쓰고 읽으며, 지우기는 작성자·관리자만.
 - 처음 가입한 사람이 자동으로 관리자. 역할 변경·회원 목록(이메일)·탈퇴·임시 비밀번호는 관리자 전용 함수로만 가능.
 
+## 메일 자동 알림 (선택)
+- 관리자 Gmail + 구글 Apps Script 웹 앱(무료, 하루 100명). 서버 비용·외부 메일 서비스 없음.
+- 흐름: 영상을 올린 화면이 `notify_new_submission`(영상 주인만, 영상당 한 번)을 부르거나, 관리자 피드백 저장 시 트리거(`private.on_admin_feedback`)가 → `private.send_mail` → `pg_net`으로 Apps Script `…/exec`에 JSON POST(비밀 문구 포함) → Apps Script가 `MailApp`으로 한 사람씩 보냄.
+- 웹 앱 주소·비밀 문구는 `private.mail_config`(API로 노출되지 않는 스키마). 관리자만 `admin_mail_config`/`admin_set_mail_config`(script.google.com 주소만 허용)/`admin_send_test_mail`/`admin_mail_status`로 다룬다.
+- Apps Script 코드는 관리자 화면(관리자 → 📧 메일 알림)이 비밀 문구를 넣어 보여 준다. 결과는 `net._http_response`(302를 따라간 200 + Apps Script가 돌려준 JSON)로 화면에 표시.
+
 ## 개발용 (로컬 테스트)
 
 Docker가 있어야 한다.
