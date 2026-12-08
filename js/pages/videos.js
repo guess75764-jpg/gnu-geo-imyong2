@@ -458,6 +458,7 @@ export async function detail(view, { params, query, rerender }) {
       }
     };
   }
+  if (isOwner) drawSmsQrs(view);
   if (justUploaded) $('#sms-card', view)?.scrollIntoView({ block: 'nearest' });
 
   // 영상 지우기
@@ -521,6 +522,9 @@ export async function detail(view, { params, query, rerender }) {
 // ---------------------------------------------------------------------
 const smsText = () => `영상 피드백 부탁드립니다! ${state.me.name}`;
 const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+// 문자 앱이 있는 기기(휴대폰·태블릿)인지. 아이패드는 'Macintosh'로 나오지만 터치가 돼요.
+const canTextHere = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 // 휴대폰 문자 앱을 여는 링크. 아이폰과 안드로이드의 형식이 달라요.
 export function smsHref(phones, body = smsText()) {
@@ -528,6 +532,9 @@ export function smsHref(phones, body = smsText()) {
   if (isApple()) return phones.length > 1 ? `sms:/open?addresses=${phones.join(',')}&body=${b}` : `sms:${phones[0]}&body=${b}`;
   return `sms:${phones.join(',')}?body=${b}`;
 }
+
+// 휴대폰 카메라로 찍으면 문자 앱이 열리는 QR 내용 (SMSTO:번호:내용 — 아이폰·안드로이드 카메라 모두 읽음)
+const smsQrText = (phone) => `SMSTO:${phone}:${smsText()}`;
 
 // null = 아직 준비 안 됨(SQL 실행 전 등)
 async function smsTargets(submissionId) {
@@ -543,6 +550,36 @@ function smsCard(targets, open) {
   const reachable = targets.filter((t) => t.phone);
   const missing = targets.filter((t) => !t.phone);
   const who = (t) => `${esc(t.name)}${t.is_admin ? ' <span class="tag admin">관리자</span>' : ''}`;
+  const phone = canTextHere();
+  const missingNote = missing.length ? '번호 미등록인 사람은 ‘내 정보’에 번호를 등록해야 문자를 받을 수 있어요.' : '';
+
+  // 휴대폰: 누르면 문자 앱이 열림
+  const phoneBody = `
+      ${reachable.length > 1 ? `<a class="btn primary sms-all" href="${smsHref(reachable.map((t) => t.phone))}">📱 ${reachable.length}명 모두에게 문자 보내기</a>` : ''}
+      ${targets.length ? `<ul class="sms-list">
+        ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone])}">문자 보내기</a></li>`).join('')}
+        ${missing.map((t) => `<li><span>${who(t)}</span><span class="muted tiny">번호 미등록</span></li>`).join('')}
+      </ul>` : '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>'}
+      <p class="muted tiny">누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 문자는 내 휴대폰 요금제로 나가요.
+      ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''} ${missingNote}</p>`;
+
+  // 컴퓨터: 문자 앱이 없으니, 휴대폰 카메라로 찍는 QR
+  const pcBody = `
+      ${reachable.length ? `
+      <p class="sms-pc-help">💻 <b>컴퓨터에서는 문자를 바로 보낼 수 없어요.</b> 휴대폰 <b>카메라</b>로 아래 QR을 찍으면
+        문자 앱이 받는 사람·내용이 채워진 채로 열려요. 전송만 누르면 끝! (내 휴대폰 요금제로 나가요)</p>
+      <div class="sms-qr-grid">
+        ${reachable.map((t) => `
+          <figure class="sms-qr">
+            <div class="qr-box" data-qr="${esc(smsQrText(t.phone))}" role="img" aria-label="${esc(t.name)}에게 보내는 문자 QR"></div>
+            <figcaption>${who(t)}</figcaption>
+            ${isApple() ? `<a class="tiny" href="${smsHref([t.phone])}">맥 메시지 앱으로 열기</a>` : ''}
+          </figure>`).join('')}
+      </div>` : ''}
+      ${missing.length ? `<p class="muted tiny">번호 미등록: ${missing.map(who).join(', ')}</p>` : ''}
+      ${!targets.length ? '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>' : ''}
+      <p class="muted tiny">휴대폰으로 이 영상 화면을 열면 버튼 하나로 보낼 수도 있어요. ${missingNote}</p>`;
+
   return `
     <details class="card sms-card${open ? ' highlight' : ''}" id="sms-card" ${open ? 'open' : ''}>
       <summary>
@@ -551,15 +588,26 @@ function smsCard(targets, open) {
       </summary>
       ${open ? '<p class="sms-lead">🎉 영상을 올렸어요! 피드백할 사람에게 문자로 알려 보세요.</p>' : ''}
       <div class="sms-preview"><span>“${esc(smsText())}”</span><button type="button" class="btn ghost small" id="sms-copy">내용 복사</button></div>
-      ${reachable.length > 1 ? `<a class="btn primary sms-all" href="${smsHref(reachable.map((t) => t.phone))}">📱 ${reachable.length}명 모두에게 문자 보내기</a>` : ''}
-      ${targets.length ? `<ul class="sms-list">
-        ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone])}">문자 보내기</a></li>`).join('')}
-        ${missing.map((t) => `<li><span>${who(t)}</span><span class="muted tiny">번호 미등록</span></li>`).join('')}
-      </ul>` : '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>'}
-      <p class="muted tiny">휴대폰에서 누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 문자는 내 휴대폰 요금제로 나가요.
-      ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''}
-      ${missing.length ? '번호 미등록인 사람은 ‘내 정보’에 번호를 등록해야 문자를 받을 수 있어요.' : ''}</p>
+      ${phone ? phoneBody : pcBody}
     </details>`;
+}
+
+// 컴퓨터 화면의 QR 그리기 (QR 만드는 코드는 필요할 때만 불러옴)
+async function drawSmsQrs(root) {
+  const boxes = $$('[data-qr]', root);
+  if (!boxes.length) return;
+  try {
+    const { qrcode } = await import('../../vendor/qrcode.module.js');
+    qrcode.stringToBytes = (text) => [...new TextEncoder().encode(text)]; // 한글은 UTF-8로
+    for (const box of boxes) {
+      const qr = qrcode(0, 'M');
+      qr.addData(box.dataset.qr);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 12, scalable: true });
+    }
+  } catch {
+    boxes.forEach((b) => { b.textContent = 'QR을 만들지 못했어요. 휴대폰으로 이 화면을 열어 주세요.'; });
+  }
 }
 
 function feedbackItem(f) {
