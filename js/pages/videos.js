@@ -560,14 +560,14 @@ function smsCard(targets, open) {
         ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone])}">문자 보내기</a></li>`).join('')}
         ${missing.map((t) => `<li><span>${who(t)}</span><span class="muted tiny">번호 미등록</span></li>`).join('')}
       </ul>` : '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>'}
-      <p class="muted tiny">누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 문자는 내 휴대폰 요금제로 나가요.
+      <p class="muted tiny">누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 내 휴대폰 문자에서 보내져요.
       ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''} ${missingNote}</p>`;
 
   // 컴퓨터: 문자 앱이 없으니, 휴대폰 카메라로 찍는 QR
   const pcBody = `
       ${reachable.length ? `
       <p class="sms-pc-help">💻 <b>컴퓨터에서는 문자를 바로 보낼 수 없어요.</b> 휴대폰 <b>카메라</b>로 아래 QR을 찍으면
-        문자 앱이 받는 사람·내용이 채워진 채로 열려요. 전송만 누르면 끝! (내 휴대폰 요금제로 나가요)</p>
+        문자 앱이 받는 사람·내용이 채워진 채로 열려요. 전송만 누르면 끝! (내 휴대폰 문자에서 보내져요)</p>
       <div class="sms-qr-grid">
         ${reachable.map((t) => `
           <figure class="sms-qr">
