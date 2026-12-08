@@ -64,33 +64,46 @@ async function uploadFiles(form, folder) {
 // 공지사항·자료
 // =====================================================================
 
-// 공지 확인 기록 — 관리자만 볼 수 있어요 (데이터베이스 규칙이 막아 줌)
-// 확인 대상 = 공지를 올린 사람을 뺀 지금 회원 전체
-const readTargets = (n) => state.members.filter((m) => m.id !== n.author_id);
+// 확인 기록 (공지·문제) — 관리자만 볼 수 있어요 (데이터베이스 규칙이 막아 줌)
+// 확인 대상 = 글을 올린 사람을 뺀 지금 회원 전체
+const READS = {
+  notice: { table: 'notice_reads', key: 'notice_id', rpc: 'mark_notice_read', param: 'p_notice', sql: '20261209000000_notice_reads.sql', word: '공지' },
+  problem: { table: 'problem_reads', key: 'problem_id', rpc: 'mark_problem_read', param: 'p_problem', sql: '20261211000000_problem_reads.sql', word: '문제' },
+};
+const readTargets = (post) => state.members.filter((m) => m.id !== post.author_id);
 
-async function loadReads(noticeId) {
-  let q = sb.from('notice_reads').select('notice_id, user_id, read_at');
-  if (noticeId) q = q.eq('notice_id', noticeId);
+// 글을 열어 봤다고 기록 (실패해도 글은 그대로 보여요). 관리자는 기록이 끝난 뒤 현황을 그려요.
+function markRead(kind, id) {
+  const r = READS[kind];
+  return Promise.resolve(sb.rpc(r.rpc, { [r.param]: id })).catch(() => {});
+}
+
+async function loadReads(kind, id) {
+  const r = READS[kind];
+  let q = sb.from(r.table).select(`${r.key}, user_id, read_at`);
+  if (id) q = q.eq(r.key, id);
   const { data, error } = await q;
   return error ? null : data; // 새 SQL을 아직 실행하지 않았으면 null
 }
 
-// 공지별 "확인 3/10" 표시 (관리자 목록용)
-export async function readCounts(notices) {
-  const reads = await loadReads();
+// 글마다 "확인 3/10" 표시 (관리자 목록용)
+export async function readCounts(posts, kind = 'notice') {
+  const reads = await loadReads(kind);
   if (!reads) return new Map();
-  return new Map(notices.map((n) => {
+  const key = READS[kind].key;
+  return new Map(posts.map((n) => {
     const targets = new Set(readTargets(n).map((m) => m.id));
-    const done = reads.filter((r) => r.notice_id === n.id && targets.has(r.user_id)).length;
+    const done = reads.filter((r) => r[key] === n.id && targets.has(r.user_id)).length;
     return [n.id, `<span class="read-count" title="확인한 회원 / 전체 회원">👀 확인 ${done}/${targets.size}</span>`];
   }));
 }
 
-async function readStatusHtml(n) {
-  const reads = await loadReads(n.id);
+async function readStatusHtml(n, kind = 'notice') {
+  const { sql, word } = READS[kind];
+  const reads = await loadReads(kind, n.id);
   if (!reads) {
     return `<section class="card read-status"><h2>👀 확인 현황</h2>
-      <p class="muted">확인 현황을 보려면 Supabase SQL Editor에서 <code>20261209000000_notice_reads.sql</code>을 한 번 실행해야 해요.</p></section>`;
+      <p class="muted">확인 현황을 보려면 Supabase SQL Editor에서 <code>${sql}</code>을 한 번 실행해야 해요.</p></section>`;
   }
   const readAt = new Map(reads.map((r) => [r.user_id, r.read_at]));
   const targets = readTargets(n);
@@ -115,7 +128,7 @@ async function readStatusHtml(n) {
             : '<p class="muted">모두 확인했어요! 🎉</p>'}
         </div>
       </div>
-      <p class="muted tiny">회원이 이 공지를 처음 열어 본 시각이에요. 첨부파일을 내려받았는지까지는 알 수 없어요.${n.author_id ? ` 공지를 올린 사람(${esc(nameOf(n.author_id))})은 빠져요.` : ''}</p>
+      <p class="muted tiny">회원이 이 ${word}를 처음 열어 본 시각이에요. 첨부파일을 내려받았는지까지는 알 수 없어요.${n.author_id ? ` ${word}를 올린 사람(${esc(nameOf(n.author_id))})은 빠져요.` : ''}</p>
     </section>`;
 }
 
@@ -147,8 +160,7 @@ export async function noticeDetail(view, { params }) {
     view.innerHTML = '<div class="card narrow"><h1>공지를 찾을 수 없어요</h1><a class="btn" href="#/notices">목록으로</a></div>';
     return;
   }
-  // 이 공지를 열어 봤다고 기록 (실패해도 공지는 그대로 보여요)
-  const marking = Promise.resolve(sb.rpc('mark_notice_read', { p_notice: n.id })).catch(() => {});
+  const marking = markRead('notice', n.id);
   if (isAdmin()) await marking;
   view.innerHTML = `
     <a class="back" href="#/notices">‹ 공지사항·자료</a>
@@ -228,6 +240,7 @@ export async function problemList(view, { query }) {
   if (error) throw error;
   const cat = query.get('cat') || '';
   const rows = cat ? data.filter((p) => p.category === cat) : data;
+  const counts = isAdmin() ? await readCounts(data, 'problem') : new Map();
   const chip = (value, label) => `<a class="chip ${cat === value ? 'on' : ''}" href="#/problems${value ? `?cat=${value}` : ''}">${label}</a>`;
   view.innerHTML = `
     <div class="page-head">
@@ -240,7 +253,7 @@ export async function problemList(view, { query }) {
       <a class="post-row" href="#/problems/${p.id}">
         <div class="post-title"><span class="tag cat-${p.category}">${CATEGORY_LABEL[p.category]}</span>${esc(p.title)}
           ${p.files.length ? `<span class="muted">📎${p.files.length}</span>` : ''}</div>
-        <div class="muted">${esc(nameOf(p.author_id))} · ${fmtDate(p.created_at, false)}</div>
+        <div class="muted">${counts.get(p.id) || ''} ${esc(nameOf(p.author_id))} · ${fmtDate(p.created_at, false)}</div>
       </a>`).join('')}</div>`
       : '<div class="card empty">아직 올라온 문제가 없어요.</div>'}`;
 }
@@ -253,6 +266,8 @@ export async function problemDetail(view, { params }) {
     return;
   }
   const canDelete = p.author_id === myId() || isAdmin();
+  const marking = markRead('problem', p.id);
+  if (isAdmin()) await marking;
   view.innerHTML = `
     <a class="back" href="#/problems">‹ 임용 2차 문제</a>
     <article class="card post">
@@ -262,7 +277,8 @@ export async function problemDetail(view, { params }) {
       ${p.body ? `<div class="post-body">${linkify(p.body)}</div>` : ''}
       ${await attachmentsHtml(p.files)}
       ${canDelete ? '<div class="form-actions"><button class="btn danger-outline small" id="delete-post">문제 지우기</button></div>' : ''}
-    </article>`;
+    </article>
+    ${isAdmin() ? await readStatusHtml(p, 'problem') : ''}`;
   if (canDelete) {
     $('#delete-post', view).onclick = (e) => {
       if (!confirm('이 문제와 첨부파일을 지울까요?')) return;

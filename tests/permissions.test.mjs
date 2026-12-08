@@ -174,6 +174,31 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.equal((await admin.c.from('notice_reads').select('user_id').eq('notice_id', nid)).data.length, 0, '공지를 지우면 기록도 지워짐');
   });
 
+  await t.test('문제 확인 기록: 본인 것만 남고, 누가 봤는지는 관리자만 본다', async () => {
+    const pid = crypto.randomUUID();
+    assert.ifError((await B.c.from('problems').insert({ id: pid, category: 'lesson', title: '확인 기록 테스트 문제' })).error);
+    assert.ifError((await A.c.rpc('mark_problem_read', { p_problem: pid })).error);
+    const first = (await admin.c.from('problem_reads').select('user_id, read_at').eq('problem_id', pid)).data;
+    assert.deepEqual(first.map((r) => r.user_id), [A.id]);
+    assert.ifError((await A.c.rpc('mark_problem_read', { p_problem: pid })).error);
+    const again = (await admin.c.from('problem_reads').select('user_id, read_at').eq('problem_id', pid)).data;
+    assert.equal(again.length, 1, '두 번 열어도 한 줄');
+    assert.equal(again[0].read_at, first[0].read_at, '처음 본 시각이 바뀌지 않음');
+    for (const who of [A, B]) {
+      const see = await who.c.from('problem_reads').select('*');
+      assert.ok(see.error || see.data.length === 0, '회원은 확인 기록을 볼 수 없음(올린 사람도)');
+    }
+    assert.ok((await A.c.from('problem_reads').insert({ problem_id: pid, user_id: B.id })).error, '남의 이름으로 직접 넣기 막힘');
+    assert.ok((await A.c.from('problem_reads').delete().eq('problem_id', pid)).error, '회원은 기록을 지울 수 없음');
+    assert.ok((await admin.c.from('problem_reads').insert({ problem_id: pid, user_id: B.id })).error, '관리자도 남의 기록을 꾸며 넣을 수 없음');
+    const ghost = crypto.randomUUID();
+    assert.ifError((await A.c.rpc('mark_problem_read', { p_problem: ghost })).error);
+    assert.equal((await admin.c.from('problem_reads').select('user_id').eq('problem_id', ghost)).data.length, 0, '없는 문제는 기록 안 됨');
+    assert.ok((await client().rpc('mark_problem_read', { p_problem: pid })).error, '로그인 안 한 사람은 기록 못 함');
+    assert.ifError((await B.c.from('problems').delete().eq('id', pid)).error);
+    assert.equal((await admin.c.from('problem_reads').select('user_id').eq('problem_id', pid)).data.length, 0, '문제를 지우면 기록도 지워짐');
+  });
+
   await t.test('문제는 회원 누구나 올리고, 지우기는 본인·관리자만', async () => {
     const pid = crypto.randomUUID();
     const up = await A.c.storage.from('board').upload(`problems/${A.id}/${pid}/0.png`, png);
@@ -284,7 +309,7 @@ test('권한 규칙 전체 흐름', async (t) => {
 
   await t.test('로그인하지 않은 사람은 아무것도 못 본다', async () => {
     const anon = client();
-    for (const table of ['profiles', 'submissions', 'notices', 'problems', 'feedbacks', 'notice_reads', 'member_phones']) {
+    for (const table of ['profiles', 'submissions', 'notices', 'problems', 'feedbacks', 'notice_reads', 'member_phones', 'problem_reads']) {
       const { data, error } = await anon.from(table).select('*');
       assert.ok(error || data.length === 0, table);
     }
