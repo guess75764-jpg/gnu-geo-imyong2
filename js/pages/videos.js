@@ -329,7 +329,7 @@ export async function create(view) {
           }
         }
         toast('영상을 올렸어요!');
-        go(`/videos/${id}`);
+        go(`/videos/${id}?new=1`);
       } catch (error) {
         removeFiles('plans', uploaded).catch(() => {});
         showError(error);
@@ -341,7 +341,7 @@ export async function create(view) {
 // ---------------------------------------------------------------------
 // 상세 + 피드백
 // ---------------------------------------------------------------------
-export async function detail(view, { params, rerender }) {
+export async function detail(view, { params, query, rerender }) {
   const { data: s, error } = await sb.from('submissions')
     .select('*, submission_viewers(viewer_id), feedbacks(*)')
     .eq('id', params.id).maybeSingle();
@@ -357,6 +357,8 @@ export async function detail(view, { params, rerender }) {
   const feedbacks = [...s.feedbacks].sort((a, b) => (b.by_admin - a.by_admin) || a.created_at.localeCompare(b.created_at));
   const urls = await signedUrls('plans', s.plan_images).catch(() => ({}));
   const std = s.kind === 'lesson' ? findStandard(s.subject, s.unit) : null;
+  const sms = isOwner ? await smsTargets(s.id) : null;
+  const justUploaded = isOwner && query?.get('new') === '1';
 
   view.innerHTML = `
     <a class="back" href="#/videos">‹ 영상 목록</a>
@@ -372,6 +374,8 @@ export async function detail(view, { params, rerender }) {
         ? `✅ <b>피드백 완료</b> — ${st.adminFeedback.map((f) => `${esc(nameOf(f.author_id))} (${fmtDate(f.created_at, false)})`).join(', ')}`
         : '⏳ <b>피드백 대기 중</b> — 관리자의 피드백 영상을 기다리고 있어요.'}
     </div>
+
+    ${isOwner ? smsCard(sms, justUploaded) : ''}
 
     <div class="detail-grid">
       <div class="detail-main">
@@ -442,6 +446,20 @@ export async function detail(view, { params, rerender }) {
     });
   }
 
+  // 피드백 부탁 문자: 내용 복사
+  const copy = $('#sms-copy', view);
+  if (copy) {
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(smsText());
+        toast('문자 내용을 복사했어요.');
+      } catch {
+        prompt('아래 내용을 복사해 주세요.', smsText());
+      }
+    };
+  }
+  if (justUploaded) $('#sms-card', view)?.scrollIntoView({ block: 'nearest' });
+
   // 영상 지우기
   if (canDelete) {
     $('#delete-video', view).onclick = (e) => {
@@ -496,6 +514,52 @@ export async function detail(view, { params, rerender }) {
       });
     };
   }
+}
+
+// ---------------------------------------------------------------------
+// 피드백 부탁 문자 (올린 사람의 휴대폰 문자 앱을 열어 줌 — 사이트 비용 없음)
+// ---------------------------------------------------------------------
+const smsText = () => `영상 피드백 부탁드립니다! ${state.me.name}`;
+const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+
+// 휴대폰 문자 앱을 여는 링크. 아이폰과 안드로이드의 형식이 달라요.
+export function smsHref(phones, body = smsText()) {
+  const b = encodeURIComponent(body);
+  if (isApple()) return phones.length > 1 ? `sms:/open?addresses=${phones.join(',')}&body=${b}` : `sms:${phones[0]}&body=${b}`;
+  return `sms:${phones.join(',')}?body=${b}`;
+}
+
+// null = 아직 준비 안 됨(SQL 실행 전 등)
+async function smsTargets(submissionId) {
+  const { data, error } = await sb.rpc('feedback_sms_targets', { p_submission: submissionId });
+  return error ? null : data;
+}
+
+function smsCard(targets, open) {
+  if (!targets) {
+    return `<details class="card sms-card" id="sms-card"><summary><span class="sms-title">📱 피드백 부탁 문자</span><span class="muted">준비 중</span></summary>
+      <p class="muted">${isAdmin() ? '관리자님, Supabase SQL Editor에서 <code>20261210000000_member_phones.sql</code> 을 실행하면 쓸 수 있어요.' : '아직 준비 중인 기능이에요.'}</p></details>`;
+  }
+  const reachable = targets.filter((t) => t.phone);
+  const missing = targets.filter((t) => !t.phone);
+  const who = (t) => `${esc(t.name)}${t.is_admin ? ' <span class="tag admin">관리자</span>' : ''}`;
+  return `
+    <details class="card sms-card${open ? ' highlight' : ''}" id="sms-card" ${open ? 'open' : ''}>
+      <summary>
+        <span class="sms-title">📱 피드백 부탁 문자 보내기</span>
+        <span class="muted">${reachable.length ? `${reachable.length}명에게 보낼 수 있어요` : '보낼 수 있는 사람이 없어요'}</span>
+      </summary>
+      ${open ? '<p class="sms-lead">🎉 영상을 올렸어요! 피드백할 사람에게 문자로 알려 보세요.</p>' : ''}
+      <div class="sms-preview"><span>“${esc(smsText())}”</span><button type="button" class="btn ghost small" id="sms-copy">내용 복사</button></div>
+      ${reachable.length > 1 ? `<a class="btn primary sms-all" href="${smsHref(reachable.map((t) => t.phone))}">📱 ${reachable.length}명 모두에게 문자 보내기</a>` : ''}
+      ${targets.length ? `<ul class="sms-list">
+        ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone])}">문자 보내기</a></li>`).join('')}
+        ${missing.map((t) => `<li><span>${who(t)}</span><span class="muted tiny">번호 미등록</span></li>`).join('')}
+      </ul>` : '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>'}
+      <p class="muted tiny">휴대폰에서 누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 문자는 내 휴대폰 요금제로 나가요.
+      ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''}
+      ${missing.length ? '번호 미등록인 사람은 ‘내 정보’에 번호를 등록해야 문자를 받을 수 있어요.' : ''}</p>
+    </details>`;
 }
 
 function feedbackItem(f) {

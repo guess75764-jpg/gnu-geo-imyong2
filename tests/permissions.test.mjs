@@ -190,6 +190,45 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.equal((await A.c.from('problems').select('id').eq('id', pid)).data.length, 0, '관리자는 지울 수 있음');
   });
 
+  await t.test('휴대폰 번호: 본인만 보고, 영상 주인만 받는 사람 번호를 받는다', async () => {
+    assert.ifError((await A.c.from('member_phones').insert({ user_id: A.id, phone: '01011112222' })).error);
+    assert.ok((await A.c.from('member_phones').insert({ user_id: B.id, phone: '01099998888' })).error, '남의 번호는 못 넣음');
+    assert.ok((await B.c.from('member_phones').insert({ user_id: B.id, phone: '010-3333-4444' })).error, '숫자만 저장');
+    assert.ok((await B.c.from('member_phones').insert({ user_id: B.id, phone: '0212345678' })).error, '휴대폰 번호만');
+    assert.ifError((await B.c.from('member_phones').insert({ user_id: B.id, phone: '01033334444' })).error);
+    assert.ifError((await admin.c.from('member_phones').upsert({ user_id: admin.id, phone: '01055556666' })).error);
+
+    assert.equal((await B.c.from('member_phones').select('*').eq('user_id', A.id)).data.length, 0, '다른 회원 번호는 안 보임');
+    assert.equal((await admin.c.from('member_phones').select('*').eq('user_id', A.id)).data.length, 0, '관리자도 직접은 안 보임');
+    assert.deepEqual((await A.c.from('member_phones').select('user_id')).data.map((r) => r.user_id), [A.id], '본인 것만 보임');
+    await B.c.from('member_phones').update({ phone: '01000000000' }).eq('user_id', A.id);
+    await B.c.from('member_phones').delete().eq('user_id', A.id);
+    assert.equal((await A.c.from('member_phones').select('phone').single()).data.phone, '01011112222', '남이 고치거나 지울 수 없음');
+
+    const sid2 = crypto.randomUUID();
+    assert.ifError((await A.c.from('submissions').insert({ id: sid2, kind: 'interview', recipe_page: '9', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    assert.ifError((await A.c.from('submission_viewers').insert([B.id, C.id].map((viewer_id) => ({ submission_id: sid2, viewer_id })))).error);
+
+    const { data: targets, error } = await A.c.rpc('feedback_sms_targets', { p_submission: sid2 });
+    assert.ifError(error);
+    const byId = Object.fromEntries(targets.map((r) => [r.user_id, r]));
+    assert.equal(targets.length, 3, '관리자 + 지정한 2명');
+    assert.equal(byId[admin.id].phone, '01055556666');
+    assert.equal(byId[admin.id].is_admin, true);
+    assert.equal(byId[B.id].phone, '01033334444');
+    assert.equal(byId[C.id].phone, null, '번호 미등록');
+    assert.ok(!byId[A.id], '본인은 빠짐');
+
+    assert.equal((await B.c.rpc('feedback_sms_targets', { p_submission: sid2 })).data.length, 0, '영상 주인이 아니면 못 받음');
+    assert.equal((await admin.c.rpc('feedback_sms_targets', { p_submission: sid2 })).data.length, 0, '관리자도 남의 영상은 못 받음');
+    assert.ok((await client().rpc('feedback_sms_targets', { p_submission: sid2 })).error, '로그인 안 하면 못 씀');
+
+    assert.ifError((await B.c.from('member_phones').delete().eq('user_id', B.id)).error);
+    const after = (await A.c.rpc('feedback_sms_targets', { p_submission: sid2 })).data;
+    assert.equal(after.find((r) => r.user_id === B.id).phone, null, '번호를 지우면 더는 안 나감');
+    assert.ifError((await A.c.from('submissions').delete().eq('id', sid2)).error);
+  });
+
   await t.test('관리자 기능은 학생이 쓸 수 없다', async () => {
     assert.ok((await A.c.rpc('admin_list_members')).error);
     assert.ok((await A.c.rpc('admin_set_role', { target: A.id, new_role: 'admin' })).error);
@@ -245,7 +284,7 @@ test('권한 규칙 전체 흐름', async (t) => {
 
   await t.test('로그인하지 않은 사람은 아무것도 못 본다', async () => {
     const anon = client();
-    for (const table of ['profiles', 'submissions', 'notices', 'problems', 'feedbacks', 'notice_reads']) {
+    for (const table of ['profiles', 'submissions', 'notices', 'problems', 'feedbacks', 'notice_reads', 'member_phones']) {
       const { data, error } = await anon.from(table).select('*');
       assert.ok(error || data.length === 0, table);
     }

@@ -345,6 +345,32 @@ legend { font-weight: 750; font-size: 1.05rem; margin-bottom: .5rem; display: fl
 .viewer-status li { display: flex; justify-content: space-between; align-items: center; padding: .55rem 0; border-bottom: 1px solid var(--line); }
 .viewer-status li:last-child { border-bottom: 0; }
 #viewer-editor { margin-top: .75rem; }
+
+/* 피드백 부탁 문자 (영상 상세 · 올린 사람에게만) */
+.sms-card { padding: 0; margin-bottom: 1rem; overflow: hidden; }
+.sms-card > summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; padding: .9rem 1.15rem; cursor: pointer; list-style: none; }
+.sms-card > summary::-webkit-details-marker { display: none; }
+.sms-card > summary::after { content: '펼치기 ▾'; margin-left: auto; font-size: .85rem; font-weight: 700; color: var(--primary); }
+.sms-card[open] > summary::after { content: '접기 ▴'; }
+.sms-card > summary .muted { font-size: .9rem; }
+.sms-card > :not(summary) { margin-left: 1.15rem; margin-right: 1.15rem; }
+.sms-card > :last-child { margin-bottom: 1rem; }
+.sms-title { font-weight: 800; color: var(--ink); }
+.sms-card.highlight { border-color: #b9dcb0; box-shadow: 0 0 0 4px rgba(122, 190, 80, .18), var(--shadow); }
+.sms-lead { margin-top: 0; font-weight: 700; color: var(--ok); }
+.sms-preview { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; padding: .7rem .9rem; border-radius: 12px; background: var(--grad-soft); border: 1px solid var(--edge); font-weight: 700; color: var(--ink); }
+.sms-all { display: flex; justify-content: center; margin-top: .8rem; }
+.sms-list { list-style: none; padding: 0; margin-top: .6rem; margin-bottom: .4rem; }
+.sms-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.sms-list li:last-child { border-bottom: 0; }
+
+/* 내 정보: 휴대폰 번호 */
+.phone-card { max-width: 640px; margin-bottom: 1rem; }
+.phone-notes { margin: .2rem 0 .6rem; padding-left: 1.2rem; color: var(--text); font-size: .93rem; }
+.phone-notes li { margin: .25rem 0; }
+.phone-now { margin: .4rem 0 0; }
+label.check { display: flex; align-items: flex-start; gap: .5rem; font-weight: 600; cursor: pointer; }
+label.check input { margin-top: .25rem; width: 1.05rem; height: 1.05rem; accent-color: var(--primary); flex: none; }
 .feedback { border: 1px solid var(--line); border-radius: 14px; padding: .95rem; margin-bottom: .75rem; background: #fff; }
 .feedback.by-admin { border-color: #bfdcef; background: linear-gradient(180deg, #f4faff 0%, #ffffff 100%); }
 .feedback header { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; margin-bottom: .6rem; }
