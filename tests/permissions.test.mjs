@@ -121,6 +121,28 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.equal(ok.data.by_admin, true);
   });
 
+  await t.test('채점기준표: 체크는 1~5만, 글 칸 4개는 길어도 저장된다', async () => {
+    for (const rubric of [{ intro1: 6 }, { intro1: 0 }, { intro1: 2.5 }, { intro1: '5' }, { 'x-1': 5 }, [5]]) {
+      const bad = await B.c.from('feedbacks').insert({ submission_id: sid, rubric });
+      assert.ok(bad.error, `잘못된 체크 값 ${JSON.stringify(rubric)}`);
+    }
+    const empty = await B.c.from('feedbacks').insert({ submission_id: sid });
+    assert.ok(empty.error, '아무것도 없는 피드백은 저장되지 않는다');
+    const long = '판서 위치를 바꿔 보세요. '.repeat(5000); // 약 7만 자
+    const ok = await B.c.from('feedbacks').insert({
+      submission_id: sid, rubric: { intro1: 5, mood2: 1 }, habits: '음...', good_points: '자신감', to_improve: long, overall: '좋아요',
+    }).select('id, rubric, to_improve, by_admin').single();
+    assert.ifError(ok.error);
+    assert.equal(ok.data.to_improve.length, long.length);
+    assert.deepEqual(ok.data.rubric, { intro1: 5, mood2: 1 });
+    assert.equal(ok.data.by_admin, false);
+    const c = await C.c.from('feedbacks').insert({ submission_id: sid, rubric: { intro1: 5 } });
+    assert.ok(c.error, '볼 수 없는 영상에는 채점기준표도 못 남긴다');
+    const noLink = await admin.c.from('feedbacks').insert({ submission_id: sid, rubric: { intro1: 5 }, overall: '글만' });
+    assert.ok(noLink.error, '관리자는 채점기준표만으로는 안 되고 영상 링크가 있어야 한다');
+    await B.c.from('feedbacks').delete().eq('id', ok.data.id);
+  });
+
   await t.test('A(주인)는 피드백 2개와 공개 대상 B를 본다', async () => {
     const f = await A.c.from('feedbacks').select('author_id, youtube_url').eq('submission_id', sid);
     assert.equal(f.data.length, 2);

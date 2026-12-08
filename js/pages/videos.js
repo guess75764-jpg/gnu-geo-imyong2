@@ -7,6 +7,7 @@ import {
   sb, state, config, myId, isAdmin, nameOf, admins, go, statusOf,
   KIND_LABEL, describeSubmission, signedUrls, removeFiles, unitsOf, findStandard,
 } from '../store.js';
+import { rubricForm, bindRubricForm, readRubricForm, fillRubricForm, rubricView, ITEM_COUNT } from '../rubric.js';
 
 const SELECT = '*, submission_viewers(viewer_id), feedbacks(id, author_id, youtube_url, by_admin, created_at)';
 
@@ -361,6 +362,9 @@ export async function detail(view, { params, query, rerender }) {
   const std = s.kind === 'lesson' ? findStandard(s.subject, s.unit) : null;
   const sms = isOwner ? await smsTargets(s.id) : null;
   const justUploaded = isOwner && query?.get('new') === '1';
+  // 수업 실연 영상이면 피드백에 채점기준표(실연 평가 피드백 척도)를 붙여요
+  const rubric = s.kind === 'lesson' && !isOwner ? await rubricReady() : false;
+  const meta = { topic: describeSubmission(s), performer: nameOf(s.owner_id) };
 
   view.innerHTML = `
     <a class="back" href="#/videos">‹ 영상 목록</a>
@@ -394,8 +398,8 @@ export async function detail(view, { params, query, rerender }) {
 
         <section class="card" id="feedback-section">
           <h2>피드백 <span class="muted">(${feedbacks.length})</span></h2>
-          ${feedbacks.length ? feedbacks.map((f) => feedbackItem(f)).join('') : '<p class="empty">아직 피드백이 없어요.</p>'}
-          ${isOwner ? '' : feedbackForm()}
+          ${feedbacks.length ? feedbacks.map((f) => feedbackItem(f, meta)).join('') : '<p class="empty">아직 피드백이 없어요.</p>'}
+          ${isOwner ? '' : feedbackForm(s, rubric, meta)}
         </section>
       </div>
 
@@ -497,26 +501,87 @@ export async function detail(view, { params, query, rerender }) {
   // 피드백 남기기
   const form = $('#feedback-form', view);
   if (form) {
+    const box = $('.rubric', form);
+    const draft = box ? feedbackDraft(s.id) : null;
+    if (box) {
+      const saved = draft.load();
+      if (saved) {
+        form.youtube_url.value = saved.youtube_url || '';
+        fillRubricForm(box, saved);
+        toast('쓰던 피드백을 불러왔어요.');
+      }
+      const save = () => draft.save({ youtube_url: form.youtube_url.value.trim(), ...readRubricForm(box) });
+      bindRubricForm(box, save);
+      form.youtube_url.addEventListener('input', save);
+    }
     form.onsubmit = (e) => {
       e.preventDefault();
       const errorBox = $('#feedback-error', form);
       errorBox.textContent = '';
       const link = form.youtube_url.value.trim();
-      const body = form.body.value.trim();
       const ytid = link ? youtubeId(link) : null;
       if (link && !ytid) return (errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.');
       if (isAdmin() && !ytid) return (errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.');
-      if (!ytid && !body) return (errorBox.textContent = '영상 링크나 글 중 하나는 적어 주세요.');
+      let row;
+      if (box) {
+        const v = readRubricForm(box);
+        const checked = Object.keys(v.rubric || {}).length;
+        const notes = v.habits || v.good_points || v.to_improve || v.overall;
+        if (!ytid && !checked && !notes) return (errorBox.textContent = '영상 링크, 채점기준표 체크, 글 중 하나는 남겨 주세요.');
+        if (checked < ITEM_COUNT) {
+          const missing = $$('.rubric-table tbody tr:not(.grp-row)', box).filter((tr) => !tr.querySelector('input:checked'));
+          if (!confirm(`채점기준표에서 체크하지 않은 항목이 ${missing.length}개 있어요. 이대로 올릴까요?`)) {
+            $$('.rubric-table tr.missing', box).forEach((tr) => tr.classList.remove('missing'));
+            missing.forEach((tr) => tr.classList.add('missing'));
+            missing[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+        row = { submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, ...v };
+      } else {
+        const body = form.body.value.trim();
+        if (!ytid && !body) return (errorBox.textContent = '영상 링크나 글 중 하나는 적어 주세요.');
+        row = { submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null };
+      }
       withBusy(form.querySelector('button[type=submit]'), async () => {
-        const { error: err } = await sb.from('feedbacks').insert({
-          submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null,
-        });
+        const { error: err } = await sb.from('feedbacks').insert(row);
         if (err) return showError(err);
+        draft?.clear();
         toast(isAdmin() ? '피드백을 올렸어요. 이 영상은 이제 "피드백 완료"예요.' : '피드백을 남겼어요.');
         rerender();
       });
     };
   }
+}
+
+// 채점기준표를 쓸 수 있는지 (관리자가 20261213000000_feedback_rubric.sql 을 실행했는지)
+async function rubricReady() {
+  const { error } = await sb.from('feedbacks').select('rubric').limit(1);
+  return !(error && (error.code === '42703' || /rubric/.test(error.message || '')));
+}
+
+// 쓰던 피드백을 이 기기(브라우저)에 임시 저장 — 길게 쓰다가 창이 닫혀도 다시 불러와요. 올리면 지워져요.
+function feedbackDraft(submissionId) {
+  const key = `fb-draft:${submissionId}:${myId()}`;
+  let timer;
+  return {
+    load() {
+      try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+    },
+    save(v) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        try {
+          const empty = !v.youtube_url && !v.rubric && !v.habits && !v.good_points && !v.to_improve && !v.overall;
+          if (empty) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v));
+        } catch { /* 저장 공간이 없으면 임시 저장만 건너뛰어요 */ }
+      }, 300);
+    },
+    clear() {
+      clearTimeout(timer);
+      try { localStorage.removeItem(key); } catch { /* 무시 */ }
+    },
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -612,7 +677,7 @@ async function drawSmsQrs(root) {
   }
 }
 
-function feedbackItem(f) {
+function feedbackItem(f, meta) {
   const mine = f.author_id === myId();
   return `
     <article class="feedback ${f.by_admin ? 'by-admin' : ''}">
@@ -624,15 +689,35 @@ function feedbackItem(f) {
         ${mine || isAdmin() ? `<button class="link-btn danger" data-delete-feedback="${f.id}">지우기</button>` : ''}
       </header>
       ${f.youtube_url ? youtubeEmbed(f.youtube_url) : ''}
+      ${rubricView(f, { ...meta, evaluator: nameOf(f.author_id) })}
       ${f.body ? `<p class="feedback-body">${linkify(f.body)}</p>` : ''}
     </article>`;
 }
 
-function feedbackForm() {
+function feedbackForm(s, rubric, meta) {
   const admin = isAdmin();
+  const lesson = s.kind === 'lesson';
+  if (lesson && rubric) {
+    return `
+    <form class="feedback-form" id="feedback-form">
+      <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
+      <p class="hint">${admin
+        ? '피드백 영상을 유튜브에 <b>일부 공개</b>로 올리고 링크를 붙여 넣은 뒤, 바로 아래 <b>채점기준표</b>를 체크해 주세요. 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
+        : '아래 <b>채점기준표</b>를 체크하고, 하고 싶은 말을 적어 주세요. 글자 수 제한이 없어요. 영상으로 피드백했다면 링크도 붙여 넣으세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
+      <label>피드백 영상 유튜브 링크 ${admin ? '<span class="req">(필수)</span>' : '<span class="muted">(영상으로 피드백할 때만)</span>'}
+        <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
+      ${rubricForm({ ...meta, evaluator: state.me.name })}
+      <p class="error-text" id="feedback-error" role="alert"></p>
+      <div class="form-actions">
+        <span class="muted tiny draft-note">쓰는 내용은 이 기기에 자동으로 임시 저장돼요.</span>
+        <button class="btn primary" type="submit">${admin ? '피드백 올리기 (완료 처리)' : '피드백 남기기'}</button>
+      </div>
+    </form>`;
+  }
   return `
     <form class="feedback-form" id="feedback-form">
       <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
+      ${lesson && admin ? '<p class="status-banner wait">채점기준표를 쓰려면 Supabase SQL Editor에서 <code>20261213000000_feedback_rubric.sql</code> 을 한 번 실행해 주세요.</p>' : ''}
       <p class="hint">${admin
         ? '피드백 영상을 유튜브에 <b>일부 공개</b>로 올리고 링크를 붙여 넣으세요. 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
         : '영상 링크나 글 중 하나 이상 적어 주세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>

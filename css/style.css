@@ -408,6 +408,69 @@ label.check input { margin-top: .25rem; width: 1.05rem; height: 1.05rem; accent-
 .feedback-body { white-space: pre-wrap; margin: .6rem 0 0; }
 .feedback-form { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed var(--line-strong); }
 .feedback-form h3 { margin-top: 0; }
+.feedback-form .form-actions { align-items: center; }
+.draft-note { margin-right: auto; }
+
+/* 채점기준표 (중등 임용 2차 실연 평가 피드백 척도) — 한글 파일의 표 모양 그대로 */
+.rubric { margin: 1.1rem 0 .4rem; }
+.rubric-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-bottom: .55rem; }
+.rubric-head h4 { margin: 0; font-size: 1.02rem; color: var(--ink); letter-spacing: -.01em; }
+.rubric-meta { display: grid; grid-template-columns: 2fr 1fr 1fr; margin: 0 0 -1px; border: 1px solid var(--line-strong); border-radius: 12px 12px 0 0; overflow: hidden; background: #fff; }
+.rubric-meta > div { display: flex; min-width: 0; border-left: 1px solid var(--line-strong); }
+.rubric-meta > div:first-child { border-left: 0; }
+.rubric-meta dt { display: flex; align-items: center; padding: .5rem .7rem; background: var(--bg); border-right: 1px solid var(--line-strong); font-weight: 750; font-size: .84rem; color: var(--ink); white-space: nowrap; }
+.rubric-meta dd { display: flex; align-items: center; margin: 0; padding: .5rem .7rem; font-size: .9rem; min-width: 0; overflow-wrap: anywhere; }
+.rubric-scroll { overflow-x: auto; }
+.rubric-table { width: 100%; border-collapse: collapse; background: #fff; font-size: .9rem; }
+.rubric-table th, .rubric-table td { border: 1px solid var(--line-strong); padding: .45rem .65rem; }
+.rubric-table thead th { background: #e6f2f9; color: var(--ink); font-weight: 750; font-size: .82rem; line-height: 1.25; text-align: center; }
+.rubric-table th.grp { width: 6.2rem; background: var(--bg); color: var(--ink); font-weight: 750; text-align: center; }
+.rubric-table thead th.grp { background: #e6f2f9; }
+.rubric-table th.lv { width: 3.7rem; padding: .4rem .2rem; }
+.rubric-table td.item { line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.rubric-table td.lv { padding: 0; text-align: center; }
+.rubric-table td.lv:has(input:checked), .rubric-table td.lv:has(.dot.on) { background: var(--primary-soft); }
+.rubric-table .grp-row { display: none; }
+.rubric-table tr.missing td.item { background: var(--wait-bg); }
+.dot-pick { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2.6rem; margin: 0; cursor: pointer; }
+.dot-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.dot-pick span, .dot { display: inline-block; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1.5px solid #8fb1c5; background: #fff; transition: background .12s, border-color .12s; vertical-align: middle; }
+.dot { border-color: #c5d8e3; }
+@media (hover: hover) { .dot-pick:hover span { border-color: var(--primary); } }
+.dot-pick input:checked + span, .dot.on { border-color: var(--primary); background: var(--primary); box-shadow: inset 0 0 0 3px #fff; }
+.dot-pick input:focus-visible + span { outline: 3px solid rgba(79, 168, 220, .5); outline-offset: 2px; }
+.rubric-notes { width: 100%; border-collapse: collapse; margin-top: .8rem; background: #fff; }
+.rubric-notes th, .rubric-notes td { border: 1px solid var(--line-strong); }
+.rubric-notes th { width: 10.5rem; padding: .55rem .6rem; background: var(--bg); color: var(--ink); font-weight: 750; font-size: .9rem; text-align: center; }
+.rubric-notes th label { display: inline; margin: 0; font-size: inherit; }
+.rubric-notes th small { display: block; margin-top: .15rem; color: var(--muted); font-weight: 500; font-size: .76rem; }
+.rubric-notes td { padding: .3rem; }
+.rubric-notes textarea { display: block; width: 100%; min-height: 84px; border: 0; border-radius: 8px; padding: .55rem .65rem; background: transparent; resize: vertical; overflow: hidden; line-height: 1.55; }
+.rubric-notes textarea:focus { outline: 2px solid rgba(79, 168, 220, .45); background: #fbfeff; }
+.rubric-notes.view td { padding: .6rem .8rem; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+details.rubric-view { border: 0; padding: 0; margin: .9rem 0 0; }
+details.rubric-view > summary { margin-bottom: .55rem; }
+.feedback .rubric-notes.view { margin-top: .75rem; }
+@media (max-width: 640px) {
+  #feedback-section { padding-left: .8rem; padding-right: .8rem; }
+  .feedback { padding: .8rem .6rem; }
+  .rubric-meta { grid-template-columns: 1fr 1fr; }
+  .rubric-meta .m-topic { grid-column: 1 / -1; border-bottom: 1px solid var(--line-strong); }
+  .rubric-meta > div:nth-child(2) { border-left: 0; }
+  .rubric-table { font-size: .85rem; }
+  .rubric-table th.grp { display: none; }
+  .rubric-table .grp-row { display: table-row; }
+  .rubric-table .grp-row th { background: var(--bg); text-align: left; font-size: .84rem; padding: .4rem .6rem; }
+  .rubric-table th.lv { width: 2.2rem; font-size: .68rem; padding: .35rem .05rem; }
+  .rubric-table td.item { padding: .45rem .45rem; }
+  .dot-pick { min-height: 2.75rem; }
+  .dot-pick span, .dot { width: 1.05rem; height: 1.05rem; }
+  .rubric-notes, .rubric-notes tbody, .rubric-notes tr, .rubric-notes th, .rubric-notes td { display: block; width: auto; }
+  .rubric-notes tr + tr { margin-top: -1px; }
+  .rubric-notes th { text-align: left; border-bottom: 0; }
+  .rubric-notes th small { display: inline; margin-left: .3rem; }
+}
 
 /* ---------- 게시판 ---------- */
 .post-list { background: #fff; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
