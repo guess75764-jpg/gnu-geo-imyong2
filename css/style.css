@@ -494,7 +494,7 @@ details.rubric-view > summary { margin-bottom: .55rem; }
 .table th { background: #f2f8fc; color: var(--muted); font-weight: 700; white-space: nowrap; }
 .table tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: #f8fbfd; }
-.table .actions { white-space: nowrap; }
+.table .actions, .table .nowrap { white-space: nowrap; }
 .table .actions .btn { margin: .1rem; }
 @media (max-width: 760px) {
   .table thead { display: none; }

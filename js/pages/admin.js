@@ -3,6 +3,7 @@ import { $, $$, esc, fmtDate, toast, showError, withBusy } from '../util.js';
 import { sb, state, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL, isSiteOwner } from '../store.js';
 import { noticeFormHtml, bindNoticeForm, readCounts } from './board.js';
 import { rubricPreview } from './preview.js';
+import { prettyPhone } from './me.js';
 
 const TABS = [
   ['members', '회원 관리'],
@@ -30,20 +31,37 @@ export async function page(view, ctx) {
 // ---------------------------------------------------------------------
 // 회원 관리
 // ---------------------------------------------------------------------
+// 회원 휴대폰 번호 { map: Map(회원 id → 번호) } — SQL을 아직 안 돌렸으면 { map: null }
+async function ownerPhones() {
+  const { data, error } = await sb.rpc('owner_member_phones');
+  if (error) return { map: null };
+  return { map: new Map(data.map((r) => [r.user_id, r.phone])) };
+}
+
 async function members(body, { rerender }) {
   const { data, error } = await sb.rpc('admin_list_members');
   if (error) throw error;
   const adminCount = data.filter((m) => m.role === 'admin').length;
+  // 휴대폰 번호: 사이트를 만든 관리자(맨 처음 가입한 관리자)에게만 — 데이터베이스 함수가 다시 확인해요
+  const phones = isSiteOwner() ? await ownerPhones() : null;
+  const phoneCell = (m) => {
+    const p = phones?.map?.get(m.id);
+    return p ? `<a href="tel:${esc(p)}">${esc(prettyPhone(p))}</a>` : '<span class="muted">등록 안 함</span>';
+  };
   body.innerHTML = `
     <p class="muted">전체 <b>${data.length}</b>명 (관리자 ${adminCount}명 · ${ROLE_LABEL.student} ${data.length - adminCount}명) — 가입한 순서대로 보여요.</p>
+    ${phones ? (phones.map
+    ? `<p class="muted tiny">📱 휴대폰 번호는 <b>맨 처음 가입한 관리자(나)</b>에게만 보여요. 회원이 '내 정보'에서 등록한 번호예요. (${phones.map.size}명 등록)</p>`
+    : `<p class="status-banner wait">회원 휴대폰 번호를 보려면 Supabase SQL Editor에서 <code>20261214000000_owner_phones.sql</code> 을 한 번 실행해 주세요.</p>`) : ''}
     <div id="temp-pw"></div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>이름</th><th>이메일</th><th>가입일</th><th>마지막 로그인</th><th>역할</th><th>관리</th></tr></thead>
+        <thead><tr><th>이름</th><th>이메일</th>${phones?.map ? '<th>휴대폰</th>' : ''}<th>가입일</th><th>마지막 로그인</th><th>역할</th><th>관리</th></tr></thead>
         <tbody>${data.map((m) => `
           <tr>
             <td data-label="이름"><b>${esc(m.name)}</b>${m.id === myId() ? ' <span class="muted">(나)</span>' : ''}</td>
             <td data-label="이메일">${esc(m.email)}</td>
+            ${phones?.map ? `<td data-label="휴대폰" class="nowrap">${phoneCell(m)}</td>` : ''}
             <td data-label="가입일">${fmtDate(m.created_at)}</td>
             <td data-label="마지막 로그인">${m.last_sign_in_at ? fmtDate(m.last_sign_in_at) : '-'}</td>
             <td data-label="역할">${m.role === 'admin' ? `<span class="tag admin">${ROLE_LABEL.admin}</span>` : ROLE_LABEL.student}</td>

@@ -276,6 +276,28 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ifError((await A.c.from('submissions').delete().eq('id', sid2)).error);
   });
 
+  await t.test('회원 휴대폰 번호: 처음 가입한 관리자만 전부 본다', async () => {
+    // 이 시점: A 01011112222, 관리자 01055556666 등록 (B는 지움)
+    assert.equal((await admin.c.rpc('is_site_owner')).data, true, '처음 가입한 관리자');
+    const { data, error } = await admin.c.rpc('owner_member_phones');
+    assert.ifError(error);
+    const byId = Object.fromEntries(data.map((r) => [r.user_id, r.phone]));
+    assert.equal(byId[A.id], '01011112222');
+    assert.equal(byId[admin.id], '01055556666');
+    assert.equal(byId[B.id], undefined, '지운 번호는 안 나옴');
+
+    assert.equal((await A.c.rpc('is_site_owner')).data, false);
+    assert.ok((await A.c.rpc('owner_member_phones')).error, '회원은 못 봄');
+    assert.ok((await client().rpc('owner_member_phones')).error, '로그인 안 하면 못 봄');
+
+    // 나중에 관리자가 된 사람은 못 봄
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'admin' })).error);
+    assert.equal((await B.c.rpc('is_site_owner')).data, false, '다른 관리자는 처음 가입한 관리자가 아님');
+    assert.ok((await B.c.rpc('owner_member_phones')).error, '다른 관리자는 못 봄');
+    assert.equal((await B.c.from('member_phones').select('*')).data.length, 0, '다른 관리자는 표에서 직접도 못 봄');
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'student' })).error);
+  });
+
   await t.test('메일 알림: 설정은 관리자만, 알림 요청은 영상 주인만 한 번', async () => {
     // 설정 보기·저장·테스트·결과는 관리자만
     for (const [fn, args] of [['admin_mail_config', {}], ['admin_mail_status', {}], ['admin_send_test_mail', {}],

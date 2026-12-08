@@ -34,7 +34,7 @@ export async function page(view, { rerender }) {
       <ul class="phone-notes">
         <li>회원이 영상을 올리고 <b>나를 피드백할 사람으로 고르면</b>${state.me.role === 'admin' ? ' (관리자는 <b>모든 영상</b>)' : ''}, 그 회원이 “영상 피드백 부탁드립니다!” 문자를 보낼 수 있어요.</li>
         <li>문자는 <b>올린 회원의 휴대폰</b>에서 나가요. 그래서 그 회원의 문자 앱에 <b>내 번호가 보여요.</b></li>
-        <li>회원 목록 등 다른 곳에는 번호가 나오지 않아요. 언제든 <b>번호 지우기</b>로 그만 받을 수 있어요.</li>
+        <li><b>사이트를 만든 관리자</b>(맨 처음 가입한 관리자)는 회원 관리 화면에서 번호를 볼 수 있어요. 그 밖의 회원 목록 등 다른 곳에는 나오지 않아요. 언제든 <b>번호 지우기</b>로 그만 받을 수 있어요.</li>
       </ul>
       ${phoneRow ? `<p class="phone-now">지금 등록된 번호: <b>${esc(prettyPhone(phoneRow.phone))}</b></p>` : '<p class="muted">아직 번호를 등록하지 않았어요. 등록하지 않으면 피드백 부탁 문자를 받지 않아요.</p>'}
       <label>휴대폰 번호<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-1234-5678" maxlength="13" value="${esc(prettyPhone(phoneRow?.phone))}" required></label>
