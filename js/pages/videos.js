@@ -518,27 +518,16 @@ export async function detail(view, { params, query, rerender }) {
       e.preventDefault();
       const errorBox = $('#feedback-error', form);
       errorBox.textContent = '';
-      const link = form.youtube_url.value.trim();
-      const ytid = link ? youtubeId(link) : null;
-      if (link && !ytid) return (errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.');
-      if (isAdmin() && !ytid) return (errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.');
       let row;
       if (box) {
-        const v = readRubricForm(box);
-        const checked = Object.keys(v.rubric || {}).length;
-        const notes = v.habits || v.good_points || v.to_improve || v.overall;
-        if (!ytid && !checked && !notes) return (errorBox.textContent = '영상 링크, 채점기준표 체크, 글 중 하나는 남겨 주세요.');
-        if (checked < ITEM_COUNT) {
-          const missing = $$('.rubric-table tbody tr:not(.grp-row)', box).filter((tr) => !tr.querySelector('input:checked'));
-          if (!confirm(`채점기준표에서 체크하지 않은 항목이 ${missing.length}개 있어요. 이대로 올릴까요?`)) {
-            $$('.rubric-table tr.missing', box).forEach((tr) => tr.classList.remove('missing'));
-            missing.forEach((tr) => tr.classList.add('missing'));
-            missing[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            return;
-          }
-        }
-        row = { submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, ...v };
+        const v = checkLessonFeedback(form, isAdmin());
+        if (!v) return;
+        row = { submission_id: s.id, ...v };
       } else {
+        const link = form.youtube_url.value.trim();
+        const ytid = link ? youtubeId(link) : null;
+        if (link && !ytid) return (errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.');
+        if (isAdmin() && !ytid) return (errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.');
         const body = form.body.value.trim();
         if (!ytid && !body) return (errorBox.textContent = '영상 링크나 글 중 하나는 적어 주세요.');
         row = { submission_id: s.id, youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null };
@@ -552,6 +541,32 @@ export async function detail(view, { params, query, rerender }) {
       });
     };
   }
+}
+
+// 수업 실연 피드백(채점기준표) 칸 확인 → 저장할 값 { youtube_url, rubric, habits, … } 또는 null(오류·취소)
+// (미리보기 화면에서도 같은 확인을 써요)
+export function checkLessonFeedback(form, admin) {
+  const errorBox = $('#feedback-error', form);
+  const box = $('.rubric', form);
+  errorBox.textContent = '';
+  const link = form.youtube_url.value.trim();
+  const ytid = link ? youtubeId(link) : null;
+  if (link && !ytid) { errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.'; return null; }
+  if (admin && !ytid) { errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.'; return null; }
+  const v = readRubricForm(box);
+  const checked = Object.keys(v.rubric || {}).length;
+  const notes = v.habits || v.good_points || v.to_improve || v.overall;
+  if (!ytid && !checked && !notes) { errorBox.textContent = '영상 링크, 채점기준표 체크, 글 중 하나는 남겨 주세요.'; return null; }
+  $$('.rubric-table tr.missing', box).forEach((tr) => tr.classList.remove('missing'));
+  if (checked < ITEM_COUNT) {
+    const missing = $$('.rubric-table tbody tr:not(.grp-row)', box).filter((tr) => !tr.querySelector('input:checked'));
+    if (!confirm(`채점기준표에서 체크하지 않은 항목이 ${missing.length}개 있어요. 이대로 올릴까요?`)) {
+      missing.forEach((tr) => tr.classList.add('missing'));
+      missing[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    }
+  }
+  return { youtube_url: ytid ? youtubeUrl(ytid) : null, ...v };
 }
 
 // 채점기준표를 쓸 수 있는지 (관리자가 20261213000000_feedback_rubric.sql 을 실행했는지)
@@ -677,7 +692,7 @@ async function drawSmsQrs(root) {
   }
 }
 
-function feedbackItem(f, meta) {
+export function feedbackItem(f, meta, { actions = true } = {}) {
   const mine = f.author_id === myId();
   return `
     <article class="feedback ${f.by_admin ? 'by-admin' : ''}">
@@ -686,7 +701,7 @@ function feedbackItem(f, meta) {
         ${f.by_admin ? '<span class="tag admin">관리자</span>' : ''}
         ${f.youtube_url ? '<span class="tag">🎬 영상 피드백</span>' : '<span class="tag">✍️ 글 피드백</span>'}
         <span class="muted">${fmtDate(f.created_at)}</span>
-        ${mine || isAdmin() ? `<button class="link-btn danger" data-delete-feedback="${f.id}">지우기</button>` : ''}
+        ${actions && (mine || isAdmin()) ? `<button class="link-btn danger" data-delete-feedback="${f.id}">지우기</button>` : ''}
       </header>
       ${f.youtube_url ? youtubeEmbed(f.youtube_url) : ''}
       ${rubricView(f, { ...meta, evaluator: nameOf(f.author_id) })}
@@ -694,11 +709,8 @@ function feedbackItem(f, meta) {
     </article>`;
 }
 
-function feedbackForm(s, rubric, meta) {
-  const admin = isAdmin();
-  const lesson = s.kind === 'lesson';
-  if (lesson && rubric) {
-    return `
+export function lessonFeedbackForm(admin, meta, { preview = false } = {}) {
+  return `
     <form class="feedback-form" id="feedback-form">
       <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
       <p class="hint">${admin
@@ -709,11 +721,16 @@ function feedbackForm(s, rubric, meta) {
       ${rubricForm({ ...meta, evaluator: state.me.name })}
       <p class="error-text" id="feedback-error" role="alert"></p>
       <div class="form-actions">
-        <span class="muted tiny draft-note">쓰는 내용은 이 기기에 자동으로 임시 저장돼요.</span>
+        <span class="muted tiny draft-note">${preview ? '미리보기라서 눌러도 저장되지 않아요.' : '쓰는 내용은 이 기기에 자동으로 임시 저장돼요.'}</span>
         <button class="btn primary" type="submit">${admin ? '피드백 올리기 (완료 처리)' : '피드백 남기기'}</button>
       </div>
     </form>`;
-  }
+}
+
+function feedbackForm(s, rubric, meta) {
+  const admin = isAdmin();
+  const lesson = s.kind === 'lesson';
+  if (lesson && rubric) return lessonFeedbackForm(admin, meta);
   return `
     <form class="feedback-form" id="feedback-form">
       <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>

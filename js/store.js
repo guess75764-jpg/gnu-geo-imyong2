@@ -31,6 +31,13 @@ export async function loadMembers() {
 
 export const myId = () => state.session?.user?.id;
 export const isAdmin = () => state.me?.role === 'admin';
+// 사이트를 만든 분 = 맨 처음 가입한 회원(가입하면서 자동으로 관리자가 됨). '채점기준표 미리보기'처럼 이분에게만 보이는 화면에 써요.
+// (저장된 기록을 보여 주는 화면이 아니라서 화면에서만 확인해요. 기록을 보는 권한은 데이터베이스 규칙이 지켜요)
+export function isSiteOwner() {
+  if (!isAdmin() || !state.members.length) return false;
+  const first = state.members.reduce((a, b) => (new Date(b.created_at) < new Date(a.created_at) ? b : a));
+  return first.id === state.me.id;
+}
 export const nameOf = (id) => state.byId.get(id)?.name ?? '(탈퇴한 회원)';
 export const admins = () => state.members.filter((m) => m.role === 'admin');
 // 화면에 보이는 역할 이름 (데이터베이스 값은 admin / student 그대로)

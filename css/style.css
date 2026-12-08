@@ -453,7 +453,7 @@ details.rubric-view { border: 0; padding: 0; margin: .9rem 0 0; }
 details.rubric-view > summary { margin-bottom: .55rem; }
 .feedback .rubric-notes.view { margin-top: .75rem; }
 @media (max-width: 640px) {
-  #feedback-section { padding-left: .8rem; padding-right: .8rem; }
+  #feedback-section, #pv-body { padding-left: .8rem; padding-right: .8rem; }
   .feedback { padding: .8rem .6rem; }
   .rubric-meta { grid-template-columns: 1fr 1fr; }
   .rubric-meta .m-topic { grid-column: 1 / -1; border-bottom: 1px solid var(--line-strong); }
@@ -560,6 +560,9 @@ details p { margin: .5rem 0 .25rem; color: #3e5262; }
   /* 휴대폰: 탭이 화면 너비를 나눠 갖고, 긴 이름은 두 줄로 */
   .tabs { display: flex; width: 100%; overflow: visible; }
   .tabs a { flex: 1 1 0; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3rem; text-align: center; white-space: normal; padding: .5rem .4rem; font-size: .9rem; line-height: 1.35; }
+  /* 관리자 탭은 많아서 두 줄로 (이름은 끊지 않고) */
+  .admin-tabs { flex-wrap: wrap; }
+  .admin-tabs a { flex: 1 1 auto; white-space: nowrap; }
 }
 
 /* ---------- 알림 ---------- */

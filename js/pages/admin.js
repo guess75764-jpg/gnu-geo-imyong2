@@ -1,26 +1,30 @@
-// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기 · 메일 알림
+// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기 · 메일 알림 (+ 사이트를 만든 분에게만: 채점기준표 미리보기)
 import { $, $$, esc, fmtDate, toast, showError, withBusy } from '../util.js';
-import { sb, state, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL } from '../store.js';
+import { sb, state, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL, isSiteOwner } from '../store.js';
 import { noticeFormHtml, bindNoticeForm, readCounts } from './board.js';
+import { rubricPreview } from './preview.js';
 
 const TABS = [
   ['members', '회원 관리'],
   ['videos', '영상 공개 현황'],
   ['notices', '공지·자료 올리기'],
   ['mail', '📧 메일 알림'],
+  ['preview', '📋 채점기준표 미리보기'], // 맨 처음 가입한 관리자에게만
 ];
 
 export async function page(view, ctx) {
-  const tab = TABS.some(([k]) => k === ctx.params.tab) ? ctx.params.tab : 'members';
+  const tabs = TABS.filter(([k]) => k !== 'preview' || isSiteOwner());
+  const tab = tabs.some(([k]) => k === ctx.params.tab) ? ctx.params.tab : 'members';
   view.innerHTML = `
     <div class="page-head"><h1>관리자</h1></div>
-    <nav class="tabs">${TABS.map(([k, label]) => `<a class="${k === tab ? 'on' : ''}" href="#/admin/${k}">${label}</a>`).join('')}</nav>
+    <nav class="tabs admin-tabs">${tabs.map(([k, label]) => `<a class="${k === tab ? 'on' : ''}" href="#/admin/${k}">${label}</a>`).join('')}</nav>
     <div id="admin-body"><div class="loading">불러오는 중…</div></div>`;
   const body = $('#admin-body', view);
   if (tab === 'members') await members(body, ctx);
   if (tab === 'videos') await videos(body, ctx);
   if (tab === 'notices') await notices(body, ctx);
   if (tab === 'mail') await mail(body, ctx);
+  if (tab === 'preview') rubricPreview(body);
 }
 
 // ---------------------------------------------------------------------
