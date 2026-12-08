@@ -1,6 +1,6 @@
 // 사이트의 시작점: 화면 이동(라우터)과 상단 메뉴
 import { $, esc, toast, showError } from './util.js';
-import { sb, state, config, configured, loadMembers, refreshNoticeDot, isAdmin, go } from './store.js';
+import { sb, state, config, configured, loadMembers, refreshNoticeDot, isAdmin, isSiteOwner, go } from './store.js';
 import * as auth from './pages/auth.js';
 import * as home from './pages/home.js';
 import * as videos from './pages/videos.js';
@@ -24,8 +24,9 @@ const routes = [
   ['/notices', board.noticeList],
   ['/notices/new', board.noticeNew, { admin: true }],
   ['/notices/:id', board.noticeDetail],
-  ['/admin', admin.page, { admin: true }],
-  ['/admin/:tab', admin.page, { admin: true }],
+  // 관리자 메뉴는 사이트를 만든 관리자(맨 처음 가입한 관리자)만 — 데이터베이스 함수도 다시 확인해요
+  ['/admin', admin.page, { owner: true }],
+  ['/admin/:tab', admin.page, { owner: true }],
   ['/me', me.page],
 ];
 
@@ -64,7 +65,7 @@ function renderHeader(path) {
         link('/problems', '문제', 'problems'),
         link('/notices', '공지·자료', 'notices', state.hasNewNotice ? '<span class="dot" title="새 공지"></span>' : ''),
         link('/guide', '이용 가이드', 'guide'),
-        isAdmin() ? link('/admin', '관리자', 'admin') : '',
+        isSiteOwner() ? link('/admin', '관리자', 'admin') : '',
         link('/me', `${esc(state.me?.name || '')}님`, 'me'),
       ].join('')
     : [link('/login', '로그인', 'login'), link('/signup', '회원가입', 'signup'), link('/guide', '이용 가이드', 'guide')].join('');
@@ -98,6 +99,12 @@ async function render() {
     main.innerHTML = `<div class="card narrow"><h1>관리자만 볼 수 있어요</h1><a class="btn" href="#/">홈으로</a></div>`;
     return;
   }
+  if (opts.owner && !isSiteOwner()) {
+    main.innerHTML = `<div class="card narrow"><h1>${isAdmin() ? '사이트를 만든 관리자만 볼 수 있어요' : '관리자만 볼 수 있어요'}</h1>
+      ${isAdmin() ? '<p class="muted">관리자 메뉴(회원 관리·메일 알림 등)는 맨 처음 가입한 관리자만 쓸 수 있어요. 영상 피드백과 공지·자료 올리기는 지금처럼 할 수 있어요.</p>' : ''}
+      <a class="btn" href="#/">홈으로</a></div>`;
+    return;
+  }
   // 화면마다 새 상자를 만들어, 늦게 도착한 이전 화면 내용이 섞이지 않게 합니다.
   const view = document.createElement('div');
   view.className = 'view';
@@ -111,7 +118,7 @@ async function render() {
       await loadMembers();
       if (!state.me) return applySession(state.session).then(() => go('/login'));
       renderHeader(path);
-      if (opts.admin && !isAdmin()) return go('/');
+      if ((opts.admin && !isAdmin()) || (opts.owner && !isSiteOwner())) return go('/');
     }
     await handler(view, { params, query, rerender: () => id === rendering && render() });
   } catch (error) {

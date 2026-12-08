@@ -35,16 +35,17 @@
 - 회원 영상(`submissions`)과 지도안 사진(`plans` 저장소)은 **올린 사람 + 지정한 회원 + 관리자**만 볼 수 있다.
 - 피드백은 영상을 볼 수 있는 사람만 남기고 볼 수 있다. 관리자 피드백은 유튜브 링크가 필수이며, 관리자 영상 피드백이 있으면 "피드백 완료".
 - 수업 실연 영상의 피드백에는 채점기준표(`js/rubric.js`, '중등 임용 2차 실연 평가 피드백 척도' 22항목 × 5단계)를 붙인다. 체크는 `feedbacks.rubric`(jsonb, `{"intro1": 5}` — 5 매우 적절 ~ 1 매우 미흡, 값 1~5만 허용), 글 칸 4개는 `habits`·`good_points`·`to_improve`·`overall`(글자 수 제한 없음). 면접 영상은 예전 칸(`body`, 3000자) 그대로. 쓰던 피드백은 브라우저 localStorage(`fb-draft:영상:회원`)에 임시 저장, 올리면 지움.
-- 관리자 → 📋 채점기준표 미리보기: 영상 없이 같은 피드백 칸(`lessonFeedbackForm`·`checkLessonFeedback`·`feedbackItem`)을 예시로 보여 주고 저장하지 않는다. 맨 처음 가입한 회원(=자동 관리자, `isSiteOwner()` — 가입 시각이 가장 이른 회원이면서 관리자)에게만 탭이 보인다. 데이터를 읽지 않는 화면이라 화면에서만 확인한다.
+- 관리자 → 📋 채점기준표 미리보기: 영상 없이 같은 피드백 칸(`lessonFeedbackForm`·`checkLessonFeedback`·`feedbackItem`)을 예시로 보여 주고 저장하지 않는다. 관리자 메뉴 전체가 맨 처음 가입한 회원(=자동 관리자, `isSiteOwner()` — 가입 시각이 가장 이른 회원이면서 관리자)에게만 보인다. 데이터를 읽지 않는 화면이라 화면에서만 확인한다.
 - 공지·자료는 관리자만 쓰고, 회원은 모두 읽는다. 공지를 열면 `mark_notice_read` 함수로 본인의 확인 기록(`notice_reads`, 처음 본 시각)만 남고, 그 기록은 관리자만 볼 수 있다. 임용 2차 문제도 같은 방식(`mark_problem_read` → `problem_reads`, 관리자만 읽음).
 - 휴대폰 번호(`member_phones`)는 본인만 읽고 쓴다(한 줄이 있다 = 문자 받기 동의). 예외: 사이트를 만든 관리자(`is_site_owner()` = 가입 시각이 가장 이른 회원이면서 관리자)만 `owner_member_phones` 함수로 모든 번호를 받아 회원 관리 표에 보여 준다(다른 관리자는 못 받음). 영상 주인만 `feedback_sms_targets` 함수로 그 영상의 받는 사람(관리자 + 지정한 회원, 본인 제외) 번호를 받아 휴대폰 문자 앱을 연다(`sms:` 링크). 문자는 서버가 아니라 올린 사람의 휴대폰에서 나가므로 비용·외부 계정이 없다. 컴퓨터(문자 앱 없음)에서는 버튼 대신 받는 사람마다 `SMSTO:번호:내용` QR을 보여 주고, 휴대폰 카메라로 찍어 보낸다.
 - 문제는 회원 누구나 쓰고 읽으며, 지우기는 작성자·관리자만.
-- 처음 가입한 사람이 자동으로 관리자. 역할 변경·회원 목록(이메일)·탈퇴·임시 비밀번호는 관리자 전용 함수로만 가능.
+- 처음 가입한 사람이 자동으로 관리자. 역할 변경·회원 목록(이메일)·탈퇴·임시 비밀번호는 전용 함수로만 가능.
+- 위쪽 '관리자' 메뉴(`#/admin` — 회원 관리·영상 공개 현황·공지·자료 올리기·메일 알림·채점기준표 미리보기)는 사이트를 만든 관리자(`is_site_owner()`)만 들어간다. 그 메뉴의 함수(`admin_list_members`·`admin_set_role`·`admin_delete_member`·`admin_reset_password`·`admin_mail_*`)도 `is_site_owner()`를 확인한다. 다른 관리자는 모든 영상 보기·관리자 피드백·공지 쓰기(공지·자료 화면)·확인 현황을 그대로 쓴다. 영상 공개 현황은 다른 관리자도 영상 피드백 → 전체에서 볼 수 있는 내용이라 화면만 숨긴다.
 
 ## 메일 자동 알림 (선택)
 - 관리자 Gmail + 구글 Apps Script 웹 앱(무료, 하루 100명). 서버 비용·외부 메일 서비스 없음.
 - 흐름: 영상을 올린 화면이 `notify_new_submission`(영상 주인만, 영상당 한 번)을 부르거나, 관리자 피드백 저장 시 트리거(`private.on_admin_feedback`)가 → `private.send_mail` → `pg_net`으로 Apps Script `…/exec`에 JSON POST(비밀 문구 포함) → Apps Script가 `MailApp`으로 한 사람씩 보냄.
-- 웹 앱 주소·비밀 문구는 `private.mail_config`(API로 노출되지 않는 스키마). 관리자만 `admin_mail_config`/`admin_set_mail_config`(script.google.com 주소만 허용)/`admin_send_test_mail`/`admin_mail_status`로 다룬다.
+- 웹 앱 주소·비밀 문구는 `private.mail_config`(API로 노출되지 않는 스키마). 사이트를 만든 관리자만 `admin_mail_config`/`admin_set_mail_config`(script.google.com 주소만 허용)/`admin_send_test_mail`/`admin_mail_status`로 다룬다.
 - Apps Script 코드는 관리자 화면(관리자 → 📧 메일 알림)이 비밀 문구를 넣어 보여 준다. 결과는 `net._http_response`(302를 따라간 200 + Apps Script가 돌려준 JSON)로 화면에 표시.
 
 ## 개발용 (로컬 테스트)

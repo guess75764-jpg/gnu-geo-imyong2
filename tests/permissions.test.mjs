@@ -298,6 +298,44 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'student' })).error);
   });
 
+  await t.test('관리자 메뉴 기능(회원 관리·메일 알림)은 처음 가입한 관리자만', async () => {
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'admin' })).error);
+    const calls = [
+      ['admin_list_members', {}],
+      ['admin_set_role', { target: A.id, new_role: 'admin' }],
+      ['admin_set_role', { target: admin.id, new_role: 'student' }],
+      ['admin_reset_password', { target: A.id, temp_password: 'hacked1' }],
+      ['admin_delete_member', { target: C.id }],
+      ['admin_mail_config', {}],
+      ['admin_mail_status', {}],
+      ['admin_send_test_mail', {}],
+      ['admin_set_mail_config', { p_webhook_url: 'https://script.google.com/macros/s/EVIL/exec', p_site_url: null }],
+    ];
+    for (const [fn, args] of calls) {
+      const { error } = await B.c.rpc(fn, args);
+      assert.ok(error, `다른 관리자는 ${fn} 못 씀`);
+      assert.match(error.message, /사이트를 만든 관리자만/, `${fn}: 이유가 안내됨`);
+    }
+    // 아무것도 바뀌지 않았다
+    const members = (await admin.c.rpc('admin_list_members')).data;
+    assert.equal(members.find((m) => m.id === A.id).role, 'student', 'A는 그대로 회원');
+    assert.equal(members.find((m) => m.id === admin.id).role, 'admin', '처음 가입한 관리자는 그대로 관리자');
+    assert.ok(members.some((m) => m.id === C.id), 'C는 탈퇴되지 않음');
+    assert.equal((await admin.c.rpc('admin_mail_config')).data[0].webhook_url, null, '메일 설정 그대로');
+    const login = await client().auth.signInWithPassword({ email: A.email, password: 'pass1234' });
+    assert.ifError(login.error, 'A 비밀번호 그대로');
+
+    // 다른 관리자도 관리자 일(모든 영상 보기, 공지 쓰기)은 그대로 한다
+    const all = (await admin.c.from('submissions').select('id')).data.length;
+    assert.ok(all >= 1);
+    assert.equal((await B.c.from('submissions').select('id')).data.length, all, '다른 관리자도 모든 영상을 봄');
+    const n = await B.c.from('notices').insert({ title: '다른 관리자 공지' }).select('id').single();
+    assert.ifError(n.error, '다른 관리자도 공지를 씀');
+    assert.ifError((await B.c.from('notices').delete().eq('id', n.data.id)).error);
+
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'student' })).error);
+  });
+
   await t.test('메일 알림: 설정은 관리자만, 알림 요청은 영상 주인만 한 번', async () => {
     // 설정 보기·저장·테스트·결과는 관리자만
     for (const [fn, args] of [['admin_mail_config', {}], ['admin_mail_status', {}], ['admin_send_test_mail', {}],

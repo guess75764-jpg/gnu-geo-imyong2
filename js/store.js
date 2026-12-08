@@ -31,8 +31,8 @@ export async function loadMembers() {
 
 export const myId = () => state.session?.user?.id;
 export const isAdmin = () => state.me?.role === 'admin';
-// 사이트를 만든 분 = 맨 처음 가입한 회원(가입하면서 자동으로 관리자가 됨). '채점기준표 미리보기'처럼 이분에게만 보이는 화면에 써요.
-// (저장된 기록을 보여 주는 화면이 아니라서 화면에서만 확인해요. 기록을 보는 권한은 데이터베이스 규칙이 지켜요)
+// 사이트를 만든 분 = 맨 처음 가입한 회원(가입하면서 자동으로 관리자가 됨). '관리자' 메뉴 전체가 이분에게만 보여요.
+// (화면에서 숨기는 것과 별개로, 회원 관리·메일 알림 등은 데이터베이스 함수가 is_site_owner()로 다시 확인해요)
 export function isSiteOwner() {
   if (!isAdmin() || !state.members.length) return false;
   const first = state.members.reduce((a, b) => (new Date(b.created_at) < new Date(a.created_at) ? b : a));

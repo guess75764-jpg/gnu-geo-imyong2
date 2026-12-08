@@ -1,4 +1,5 @@
-// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기 · 메일 알림 (+ 사이트를 만든 분에게만: 채점기준표 미리보기)
+// 관리자 화면: 회원 관리 · 영상 공개 현황 · 공지·자료 올리기 · 메일 알림 · 채점기준표 미리보기
+// 사이트를 만든 관리자(맨 처음 가입한 관리자)만 들어올 수 있어요 (app.js 와 데이터베이스 함수가 확인)
 import { $, $$, esc, fmtDate, toast, showError, withBusy } from '../util.js';
 import { sb, state, myId, nameOf, go, loadMembers, statusOf, KIND_LABEL, describeSubmission, removeFiles, ROLE_LABEL, isSiteOwner } from '../store.js';
 import { noticeFormHtml, bindNoticeForm, readCounts } from './board.js';
@@ -10,15 +11,14 @@ const TABS = [
   ['videos', '영상 공개 현황'],
   ['notices', '공지·자료 올리기'],
   ['mail', '📧 메일 알림'],
-  ['preview', '📋 채점기준표 미리보기'], // 맨 처음 가입한 관리자에게만
+  ['preview', '📋 채점기준표 미리보기'],
 ];
 
 export async function page(view, ctx) {
-  const tabs = TABS.filter(([k]) => k !== 'preview' || isSiteOwner());
-  const tab = tabs.some(([k]) => k === ctx.params.tab) ? ctx.params.tab : 'members';
+  const tab = TABS.some(([k]) => k === ctx.params.tab) ? ctx.params.tab : 'members';
   view.innerHTML = `
     <div class="page-head"><h1>관리자</h1></div>
-    <nav class="tabs admin-tabs">${tabs.map(([k, label]) => `<a class="${k === tab ? 'on' : ''}" href="#/admin/${k}">${label}</a>`).join('')}</nav>
+    <nav class="tabs admin-tabs">${TABS.map(([k, label]) => `<a class="${k === tab ? 'on' : ''}" href="#/admin/${k}">${label}</a>`).join('')}</nav>
     <div id="admin-body"><div class="loading">불러오는 중…</div></div>`;
   const body = $('#admin-body', view);
   if (tab === 'members') await members(body, ctx);
@@ -82,7 +82,7 @@ async function members(body, { rerender }) {
       if (act === 'role') {
         const next = role === 'admin' ? 'student' : 'admin';
         const msg = next === 'admin'
-          ? `${name}님을 관리자로 지정할까요?\n관리자는 모든 영상을 보고, 회원 관리와 공지 작성을 할 수 있어요.`
+          ? `${name}님을 관리자로 지정할까요?\n관리자는 모든 영상을 보고 관리자 피드백과 공지 작성을 할 수 있어요.\n(이 관리자 메뉴는 지금처럼 나만 볼 수 있어요)`
           : `${name}님의 관리자 권한을 해제할까요?`;
         if (!confirm(msg)) return;
         withBusy(button, async () => {
