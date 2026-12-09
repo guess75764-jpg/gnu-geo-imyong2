@@ -6,6 +6,7 @@ import {
 import {
   sb, state, config, myId, isAdmin, nameOf, admins, go, statusOf,
   KIND_LABEL, describeSubmission, signedUrls, removeFiles, unitsOf, findStandard,
+  REGIONS, LESSON_TYPE_LABEL, INTERVIEW_TYPE_LABEL, examInfo,
 } from '../store.js';
 import { rubricForm, bindRubricForm, readRubricForm, fillRubricForm, rubricView, ITEM_COUNT } from '../rubric.js';
 
@@ -80,6 +81,7 @@ function card(s, tab) {
         <div class="pills">
           <span class="pill ${st.done ? 'ok' : 'wait'}">${st.done ? '✅ 피드백 완료' : '⏳ 피드백 대기'}</span>
           ${peer}${mine}
+          ${examInfo(s).length ? `<span class="pill plain exam">${esc(examInfo(s, true).join(' · '))}</span>` : ''}
           ${s.plan_images.length ? `<span class="pill plain">🖼 지도안 ${s.plan_images.length}장</span>` : ''}
         </div>
       </div>
@@ -140,7 +142,30 @@ const pickedViewers = (root) => $$('input[name=viewer]:checked', root).map((i) =
 // ---------------------------------------------------------------------
 // 영상 올리기
 // ---------------------------------------------------------------------
+// 응시 지역 고르기 + 유형(두 가지 중 하나) — 수업 실연·면접 칸에 각각 하나씩
+function examFields(kind) {
+  const [typeName, title, labels] = kind === 'lesson'
+    ? ['lesson_type', '지도안 지역인가요, 비지도안 지역인가요?', LESSON_TYPE_LABEL]
+    : ['interview_type', '면접 문항 구성', INTERVIEW_TYPE_LABEL];
+  return `
+    <div class="exam-fields">
+      <label>응시 지역 <span class="muted">(중등 임용)</span>
+        <select name="exam_region_${kind}"><option value="">지역 선택</option>${REGIONS.map((r) => `<option>${r}</option>`).join('')}</select>
+      </label>
+      <p class="field-title">${title}</p>
+      <div class="choice-row">${Object.entries(labels).map(([value, label]) =>
+        `<label class="choice"><input type="radio" name="${typeName}" value="${value}"><span>${label}</span></label>`).join('')}</div>
+    </div>`;
+}
+
+// 응시 지역·유형 칸을 쓸 수 있는지 (관리자가 20261216000000_exam_info.sql 을 실행했는지)
+async function examInfoReady() {
+  const { error } = await sb.from('submissions').select('exam_region').limit(1);
+  return !(error && (error.code === '42703' || /exam_region/.test(error.message || '')));
+}
+
 export async function create(view) {
+  const exam = await examInfoReady();
   view.innerHTML = `
     <div class="page-head"><h1>내 영상 올리기</h1></div>
     <form class="card form" id="video-form" novalidate>
@@ -167,13 +192,16 @@ export async function create(view) {
         </label>
         <label class="unit-custom" hidden>단원 직접 입력<input name="unit_custom" maxlength="40" placeholder="예: 4-1  또는  4-1, 4-2"></label>
         <div class="standard-box" hidden></div>
+        ${exam ? examFields('lesson') : ''}
       </fieldset>
 
       <fieldset class="only-interview" hidden>
         <legend><span class="step">2</span> 면접 정보</legend>
         <label>면접 레시피 몇 쪽(페이지)의 내용인가요?
           <input name="recipe_page" maxlength="30" placeholder="예: 23  또는  23~25"></label>
+        ${exam ? examFields('interview') : ''}
       </fieldset>
+      ${!exam && isAdmin() ? `<p class="status-banner wait">응시 지역·유형 칸을 쓰려면 Supabase SQL Editor에서 <code>20261216000000_exam_info.sql</code> 을 한 번 실행해 주세요.</p>` : ''}
 
       <fieldset>
         <legend><span class="step">3</span> 유튜브 영상 링크</legend>
@@ -297,9 +325,21 @@ export async function create(view) {
       if (!row.school_level) return fail('중학교인지 고등학교인지 골라 주세요.');
       if (!row.subject) return fail('과목을 골라 주세요.');
       if (!row.unit) return fail('단원을 골라 주세요.');
+      if (exam) {
+        row.exam_region = field('exam_region_lesson').value;
+        row.lesson_type = form.lesson_type.value;
+        if (!row.exam_region) return fail('응시 지역을 골라 주세요.');
+        if (!row.lesson_type) return fail('지도안 지역인지 비지도안 지역인지 골라 주세요.');
+      }
     } else {
       row.recipe_page = field('recipe_page').value.trim();
       if (!row.recipe_page) return fail('면접 레시피 몇 쪽인지 적어 주세요.');
+      if (exam) {
+        row.exam_region = field('exam_region_interview').value;
+        row.interview_type = form.interview_type.value;
+        if (!row.exam_region) return fail('응시 지역을 골라 주세요.');
+        if (!row.interview_type) return fail('면접 문항 구성(즉답형 1문제 / 2문제)을 골라 주세요.');
+      }
     }
     const ytid = youtubeId(field('youtube_url').value);
     if (!ytid) return fail('올바른 유튜브 영상 링크를 붙여 넣어 주세요.');
@@ -372,6 +412,7 @@ export async function detail(view, { params, query, rerender }) {
       <span class="kind-badge ${s.kind}">${KIND_LABEL[s.kind]}</span>
       <h1>${esc(describeSubmission(s))}</h1>
       ${std ? `<p class="standard-line"><b>${esc(std.area)}</b> · [${esc(std.code)}] ${esc(std.text)}</p>` : ''}
+      ${examInfo(s).length ? `<p class="exam-line">${examInfo(s).map((t) => `<span class="pill plain">${esc(t)}</span>`).join('')}</p>` : ''}
       <p class="muted">${esc(nameOf(s.owner_id))} · ${fmtDate(s.created_at)}</p>
     </div>
 

@@ -85,6 +85,21 @@ export const KIND_LABEL = { lesson: '수업 실연', interview: '면접' };
 export const LEVEL_LABEL = { middle: '중학교', high: '고등학교' };
 export const CATEGORY_LABEL = { lesson: '수업 실연', interview: '면접', etc: '기타' };
 
+// 응시 지역(중등 임용 시·도 교육청)과 유형 — 데이터베이스(20261216000000_exam_info.sql)와 같은 값
+export const REGIONS = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기',
+  '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
+export const LESSON_TYPE_LABEL = { plan: '지도안 지역', no_plan: '비지도안 지역' };
+export const INTERVIEW_TYPE_LABEL = { '3+1': '구상형 3문제 + 즉답형 1문제', '3+2': '구상형 3문제 + 즉답형 2문제' };
+
+const INTERVIEW_TYPE_SHORT = { '3+1': '즉답형 1문제', '3+2': '즉답형 2문제' };
+
+// 응시 지역·유형 (예: ['📍 경남', '지도안 지역']) — 예전에 올린 영상은 빈 배열. short: 목록 카드용 짧은 이름
+export function examInfo(s, short = false) {
+  const type = s.kind === 'lesson' ? LESSON_TYPE_LABEL[s.lesson_type]
+    : (short ? INTERVIEW_TYPE_SHORT : INTERVIEW_TYPE_LABEL)[s.interview_type];
+  return [s.exam_region ? `📍 ${s.exam_region}` : '', type || ''].filter(Boolean);
+}
+
 export function describeSubmission(s) {
   if (s.kind === 'lesson') return `${LEVEL_LABEL[s.school_level]} · ${s.subject} · ${s.unit}단원`;
   return `면접 레시피 ${s.recipe_page}쪽`;

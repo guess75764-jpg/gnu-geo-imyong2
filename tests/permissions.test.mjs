@@ -73,6 +73,28 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ok(error);
   });
 
+  await t.test('응시 지역·유형: 정해진 값만 저장된다', async () => {
+    const lesson = { kind: 'lesson', school_level: 'high', subject: '한국지리 탐구', unit: '3-1', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' };
+    const interview = { kind: 'interview', recipe_page: '23', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' };
+    // 사이트처럼 id를 미리 만들어 저장 (저장하면서 바로 읽는 것은 보기 규칙 때문에 안 돼요)
+    const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    assert.ifError((await A.c.from('submissions').insert({ id: ids[0], ...lesson, exam_region: '경남', lesson_type: 'plan' })).error);
+    assert.ifError((await A.c.from('submissions').insert({ id: ids[1], ...interview, exam_region: '서울', interview_type: '3+2' })).error);
+    assert.ifError((await A.c.from('submissions').insert({ id: ids[2], ...lesson, exam_region: '제주', lesson_type: 'no_plan' })).error);
+    for (const [bad, why] of [
+      [{ ...lesson, exam_region: '독도', lesson_type: 'plan' }, '없는 지역'],
+      [{ ...lesson, exam_region: '경남', lesson_type: 'maybe' }, '없는 유형'],
+      [{ ...lesson, exam_region: '경남', interview_type: '3+1' }, '수업 실연에 면접 유형'],
+      [{ ...interview, exam_region: '경남', lesson_type: 'plan' }, '면접에 지도안 유형'],
+      [{ ...interview, exam_region: '경남', interview_type: '3+3' }, '즉답형 3문제'],
+    ]) {
+      assert.ok((await A.c.from('submissions').insert(bad)).error, why);
+    }
+    const back = (await A.c.from('submissions').select('exam_region, lesson_type, interview_type').eq('id', ids[1]).single()).data;
+    assert.deepEqual(back, { exam_region: '서울', lesson_type: null, interview_type: '3+2' });
+    assert.ifError((await A.c.from('submissions').delete().in('id', ids)).error);
+  });
+
   await t.test('B와 관리자는 보이고 C는 안 보인다', async () => {
     const b = await B.c.from('submissions').select('id').eq('id', sid);
     const c = await C.c.from('submissions').select('id').eq('id', sid);

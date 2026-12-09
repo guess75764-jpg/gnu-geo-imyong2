@@ -175,6 +175,11 @@ legend { font-weight: 750; font-size: 1.05rem; margin-bottom: .5rem; display: fl
 .yt-preview { margin-top: .5rem; }
 .standard-box { margin-top: .6rem; padding: .75rem .95rem; background: var(--grad-soft); border: 1px solid rgba(24, 106, 158, .1); border-radius: 12px; font-size: .9rem; line-height: 1.6; }
 .standard-line { margin: .35rem 0; padding: .6rem .85rem; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: .92rem; }
+/* 응시 지역·유형 */
+.field-title { font-weight: 650; margin: .9rem 0 .4rem; font-size: .95rem; color: var(--ink); }
+.exam-line { display: flex; gap: .35rem; flex-wrap: wrap; margin: .4rem 0; }
+.exam-line .pill { font-size: .85rem; }
+.pill.exam { white-space: normal; }
 .yt-ok { display: flex; align-items: center; gap: .75rem; color: var(--ok); font-weight: 650; }
 .yt-ok img { width: 120px; border-radius: 10px; }
 .previews { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
