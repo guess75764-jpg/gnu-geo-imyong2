@@ -320,6 +320,43 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'student' })).error);
   });
 
+  await t.test('피드백 완료 문자: 피드백 영상을 올린 관리자만 영상 주인 번호를 받는다', async () => {
+    // 이 시점: A 01011112222, 관리자 01055556666 등록 (B는 지움)
+    const sid3 = crypto.randomUUID();
+    assert.ifError((await A.c.from('submissions').insert({ id: sid3, kind: 'interview', recipe_page: '11', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    assert.ifError((await A.c.from('submission_viewers').insert([{ submission_id: sid3, viewer_id: B.id }])).error);
+    const target = async (who) => (await who.c.rpc('feedback_done_sms_target', { p_submission: sid3 }));
+
+    assert.deepEqual((await target(admin)).data, [], '피드백을 올리기 전에는 못 받음');
+    await admin.c.from('feedbacks').insert({ submission_id: sid3, body: '글만 남김' });
+    assert.deepEqual((await target(admin)).data, [], '관리자라도 피드백 영상 없이 글만이면 못 받음');
+
+    assert.ifError((await admin.c.from('feedbacks').insert({ submission_id: sid3, youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    const { data, error } = await target(admin);
+    assert.ifError(error);
+    assert.equal(data.length, 1, '영상 주인 한 명');
+    assert.equal(data[0].user_id, A.id);
+    assert.equal(data[0].name, '학생A2');
+    assert.equal(data[0].phone, '01011112222');
+    assert.equal(data[0].is_admin, false);
+
+    // 지정된 회원이 영상 링크로 피드백해도 못 받음 (관리자 피드백 영상만)
+    assert.ifError((await B.c.from('feedbacks').insert({ submission_id: sid3, youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    assert.deepEqual((await target(B)).data, [], '교사(진) 회원은 못 받음');
+    // 다른 관리자도 그 영상에 관리자 피드백 영상을 올리지 않았으면 못 받음
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'admin' })).error);
+    assert.deepEqual((await target(B)).data, [], '피드백 영상을 안 올린 다른 관리자는 못 받음');
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'student' })).error);
+    assert.deepEqual((await target(A)).data, [], '영상 주인 본인은 못 받음');
+    assert.ok((await client().rpc('feedback_done_sms_target', { p_submission: sid3 })).error, '로그인 안 하면 못 씀');
+
+    // 번호를 지우면 번호 없이 이름만 (문자를 보낼 수 없음)
+    assert.ifError((await A.c.from('member_phones').delete().eq('user_id', A.id)).error);
+    assert.equal((await target(admin)).data[0].phone, null, '번호를 지우면 더는 안 나감');
+    assert.ifError((await A.c.from('member_phones').insert({ user_id: A.id, phone: '01011112222' })).error);
+    assert.ifError((await A.c.from('submissions').delete().eq('id', sid3)).error);
+  });
+
   await t.test('관리자 메뉴 기능(회원 관리·메일 알림)은 처음 가입한 관리자만', async () => {
     assert.ifError((await admin.c.rpc('admin_set_role', { target: B.id, new_role: 'admin' })).error);
     const calls = [

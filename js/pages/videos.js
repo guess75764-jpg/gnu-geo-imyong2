@@ -6,7 +6,7 @@ import {
 import {
   sb, state, config, myId, isAdmin, nameOf, admins, go, statusOf,
   KIND_LABEL, describeSubmission, signedUrls, removeFiles, unitsOf, findStandard,
-  REGIONS, LESSON_TYPE_LABEL, INTERVIEW_TYPE_LABEL, examInfo,
+  REGIONS, LESSON_TYPE_LABEL, INTERVIEW_TYPE_LABEL, examInfo, isSiteOwner,
 } from '../store.js';
 import { rubricForm, bindRubricForm, readRubricForm, fillRubricForm, rubricView, ITEM_COUNT } from '../rubric.js';
 
@@ -402,6 +402,11 @@ export async function detail(view, { params, query, rerender }) {
   const std = s.kind === 'lesson' ? findStandard(s.subject, s.unit) : null;
   const sms = isOwner ? await smsTargets(s.id) : null;
   const justUploaded = isOwner && query?.get('new') === '1';
+  // 내가 이 영상에 관리자 피드백 영상을 올렸으면, 영상 올린 회원에게 '피드백 완료' 문자를 보낼 수 있어요
+  const iFedBack = !isOwner && isAdmin() && s.feedbacks.some((f) => f.author_id === myId() && f.by_admin && f.youtube_url);
+  const doneSms = iFedBack ? await doneSmsTarget(s.id) : null;
+  const justFedBack = iFedBack && justPostedFeedback === s.id;
+  justPostedFeedback = null;
   // 수업 실연 영상이면 피드백에 채점기준표(실연 평가 피드백 척도)를 붙여요
   const rubric = s.kind === 'lesson' && !isOwner ? await rubricReady() : false;
   const meta = { topic: describeSubmission(s), performer: nameOf(s.owner_id) };
@@ -423,6 +428,7 @@ export async function detail(view, { params, query, rerender }) {
     </div>
 
     ${isOwner ? smsCard(sms, justUploaded) : ''}
+    ${iFedBack ? doneSmsCard(doneSms, justFedBack) : ''}
 
     <div class="detail-grid">
       <div class="detail-main">
@@ -493,20 +499,20 @@ export async function detail(view, { params, query, rerender }) {
     });
   }
 
-  // 피드백 부탁 문자: 내용 복사
+  // 문자(피드백 부탁 · 피드백 완료): 내용 복사
   const copy = $('#sms-copy', view);
   if (copy) {
     copy.onclick = async () => {
       try {
-        await navigator.clipboard.writeText(smsText());
+        await navigator.clipboard.writeText(copy.dataset.text);
         toast('문자 내용을 복사했어요.');
       } catch {
-        prompt('아래 내용을 복사해 주세요.', smsText());
+        prompt('아래 내용을 복사해 주세요.', copy.dataset.text);
       }
     };
   }
-  if (isOwner) drawSmsQrs(view);
-  if (justUploaded) $('#sms-card', view)?.scrollIntoView({ block: 'nearest' });
+  drawSmsQrs(view);
+  if (justUploaded || justFedBack) $('#sms-card', view)?.scrollIntoView({ block: 'nearest' });
 
   // 영상 지우기
   if (canDelete) {
@@ -577,6 +583,7 @@ export async function detail(view, { params, query, rerender }) {
         const { error: err } = await sb.from('feedbacks').insert(row);
         if (err) return showError(err);
         draft?.clear();
+        if (isAdmin()) justPostedFeedback = s.id; // 다시 그린 화면에서 '피드백 완료 문자'를 펼쳐 보여 줘요
         toast(isAdmin() ? '피드백을 올렸어요. 이 영상은 이제 "피드백 완료"예요.' : '피드백을 남겼어요.');
         rerender();
       });
@@ -641,50 +648,92 @@ function feedbackDraft(submissionId) {
 }
 
 // ---------------------------------------------------------------------
-// 피드백 부탁 문자 (올린 사람의 휴대폰 문자 앱을 열어 줌 — 사이트 비용 없음)
+// 문자 보내기 (보내는 사람의 휴대폰 문자 앱을 열어 줌 — 사이트 비용 없음)
+//  - 피드백 부탁 문자: 영상 올린 회원 → 관리자 + 지정한 회원
+//  - 피드백 완료 문자: 피드백 영상을 올린 관리자 → 영상 올린 회원
 // ---------------------------------------------------------------------
-const smsText = () => `영상 피드백 부탁드립니다! ${state.me.name}`;
+const requestText = () => `영상 피드백 부탁드립니다! ${state.me.name}`;
+const doneText = () => `${state.me.name} 피드백 완료`;
 const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 // 문자 앱이 있는 기기(휴대폰·태블릿)인지. 아이패드는 'Macintosh'로 나오지만 터치가 돼요.
 const canTextHere = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 // 휴대폰 문자 앱을 여는 링크. 아이폰과 안드로이드의 형식이 달라요.
-export function smsHref(phones, body = smsText()) {
+export function smsHref(phones, body = requestText()) {
   const b = encodeURIComponent(body);
   if (isApple()) return phones.length > 1 ? `sms:/open?addresses=${phones.join(',')}&body=${b}` : `sms:${phones[0]}&body=${b}`;
   return `sms:${phones.join(',')}?body=${b}`;
 }
 
 // 휴대폰 카메라로 찍으면 문자 앱이 열리는 QR 내용 (SMSTO:번호:내용 — 아이폰·안드로이드 카메라 모두 읽음)
-const smsQrText = (phone) => `SMSTO:${phone}:${smsText()}`;
+const smsQrText = (phone, body) => `SMSTO:${phone}:${body}`;
 
 // null = 아직 준비 안 됨(SQL 실행 전 등)
 async function smsTargets(submissionId) {
   const { data, error } = await sb.rpc('feedback_sms_targets', { p_submission: submissionId });
   return error ? null : data;
 }
+async function doneSmsTarget(submissionId) {
+  const { data, error } = await sb.rpc('feedback_done_sms_target', { p_submission: submissionId });
+  return error ? null : data;
+}
 
+// 피드백을 올린 직후 다시 그린 화면인지 (그때만 '피드백 완료 문자'를 펼쳐 보여 줘요)
+let justPostedFeedback = null;
+
+function smsNotReady(title, sqlFile, canRunSql) {
+  return `<details class="card sms-card" id="sms-card"><summary><span class="sms-title">${title}</span><span class="muted">준비 중</span></summary>
+    <p class="muted">${canRunSql ? `관리자님, Supabase SQL Editor에서 <code>${sqlFile}</code> 을 실행하면 쓸 수 있어요.` : '아직 준비 중인 기능이에요.'}</p></details>`;
+}
+
+// 피드백 부탁 문자 (영상 올린 회원에게만 보여요)
 function smsCard(targets, open) {
-  if (!targets) {
-    return `<details class="card sms-card" id="sms-card"><summary><span class="sms-title">📱 피드백 부탁 문자</span><span class="muted">준비 중</span></summary>
-      <p class="muted">${isAdmin() ? '관리자님, Supabase SQL Editor에서 <code>20261210000000_member_phones.sql</code> 을 실행하면 쓸 수 있어요.' : '아직 준비 중인 기능이에요.'}</p></details>`;
-  }
+  if (!targets) return smsNotReady('📱 피드백 부탁 문자', '20261210000000_member_phones.sql', isAdmin());
+  const reachable = targets.filter((t) => t.phone).length;
+  return smsPanel({
+    title: '📱 피드백 부탁 문자 보내기',
+    status: reachable ? `${reachable}명에게 보낼 수 있어요` : '보낼 수 있는 사람이 없어요',
+    lead: '🎉 영상을 올렸어요! 피드백할 사람에게 문자로 알려 보세요.',
+    text: requestText(),
+    targets, open,
+    empty: '관리자 외에 지정한 사람이 없어요.',
+    missingNote: '번호 미등록인 사람은 ‘내 정보’에 번호를 등록해야 문자를 받을 수 있어요.',
+  });
+}
+
+// 피드백 완료 문자 (이 영상에 관리자 피드백 영상을 올린 관리자에게만 보여요)
+function doneSmsCard(targets, open) {
+  if (!targets) return smsNotReady('📱 피드백 완료 문자', '20261217000000_feedback_done_sms.sql', isSiteOwner());
+  if (!targets.length) return '';
+  const owner = targets[0];
+  return smsPanel({
+    title: '📱 피드백 완료 문자 보내기',
+    status: owner.phone ? `${esc(owner.name)}님에게 보낼 수 있어요` : `${esc(owner.name)}님은 번호 미등록이에요`,
+    lead: '🎉 피드백을 올렸어요! 영상 올린 회원에게 문자로 알려 보세요.',
+    text: doneText(),
+    targets, open,
+    empty: '',
+    missingNote: '영상 올린 회원이 ‘내 정보’에 휴대폰 번호를 등록해야 문자를 보낼 수 있어요.',
+  });
+}
+
+// 문자 패널: 휴대폰에서는 문자 앱을 여는 버튼, 컴퓨터에서는 휴대폰 카메라로 찍는 QR
+function smsPanel({ title, status, lead, text, targets, open, empty, missingNote }) {
   const reachable = targets.filter((t) => t.phone);
   const missing = targets.filter((t) => !t.phone);
   const who = (t) => `${esc(t.name)}${t.is_admin ? ' <span class="tag admin">관리자</span>' : ''}`;
-  const phone = canTextHere();
-  const missingNote = missing.length ? '번호 미등록인 사람은 ‘내 정보’에 번호를 등록해야 문자를 받을 수 있어요.' : '';
+  const note = missing.length ? missingNote : '';
 
   // 휴대폰: 누르면 문자 앱이 열림
   const phoneBody = `
-      ${reachable.length > 1 ? `<a class="btn primary sms-all" href="${smsHref(reachable.map((t) => t.phone))}">📱 ${reachable.length}명 모두에게 문자 보내기</a>` : ''}
+      ${reachable.length > 1 ? `<a class="btn primary sms-all" href="${smsHref(reachable.map((t) => t.phone), text)}">📱 ${reachable.length}명 모두에게 문자 보내기</a>` : ''}
       ${targets.length ? `<ul class="sms-list">
-        ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone])}">문자 보내기</a></li>`).join('')}
+        ${reachable.map((t) => `<li><span>${who(t)}</span><a class="btn small" href="${smsHref([t.phone], text)}">문자 보내기</a></li>`).join('')}
         ${missing.map((t) => `<li><span>${who(t)}</span><span class="muted tiny">번호 미등록</span></li>`).join('')}
-      </ul>` : '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>'}
-      <p class="muted tiny">누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 내 휴대폰 문자에서 보내져요.
-      ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''} ${missingNote}</p>`;
+      </ul>` : `<p class="muted">${empty}</p>`}
+      <p class="muted tiny">${reachable.length ? `누르면 문자 앱이 받는 사람·내용이 채워진 채로 열려요. <b>전송은 직접</b> 눌러 주세요. 내 휴대폰 문자에서 보내져요.
+      ${reachable.length > 1 ? '여러 명이 한 번에 안 채워지면 한 명씩 보내 주세요.' : ''}` : ''} ${note}</p>`;
 
   // 컴퓨터: 문자 앱이 없으니, 휴대폰 카메라로 찍는 QR
   const pcBody = `
@@ -694,24 +743,24 @@ function smsCard(targets, open) {
       <div class="sms-qr-grid">
         ${reachable.map((t) => `
           <figure class="sms-qr">
-            <div class="qr-box" data-qr="${esc(smsQrText(t.phone))}" role="img" aria-label="${esc(t.name)}에게 보내는 문자 QR"></div>
+            <div class="qr-box" data-qr="${esc(smsQrText(t.phone, text))}" role="img" aria-label="${esc(t.name)}에게 보내는 문자 QR"></div>
             <figcaption>${who(t)}</figcaption>
-            ${isApple() ? `<a class="tiny" href="${smsHref([t.phone])}">맥 메시지 앱으로 열기</a>` : ''}
+            ${isApple() ? `<a class="tiny" href="${smsHref([t.phone], text)}">맥 메시지 앱으로 열기</a>` : ''}
           </figure>`).join('')}
       </div>` : ''}
       ${missing.length ? `<p class="muted tiny">번호 미등록: ${missing.map(who).join(', ')}</p>` : ''}
-      ${!targets.length ? '<p class="muted">관리자 외에 지정한 사람이 없어요.</p>' : ''}
-      <p class="muted tiny">휴대폰으로 이 영상 화면을 열면 버튼 하나로 보낼 수도 있어요. ${missingNote}</p>`;
+      ${!targets.length ? `<p class="muted">${empty}</p>` : ''}
+      <p class="muted tiny">${reachable.length ? '휴대폰으로 이 영상 화면을 열면 버튼 하나로 보낼 수도 있어요.' : ''} ${note}</p>`;
 
   return `
     <details class="card sms-card${open ? ' highlight' : ''}" id="sms-card" ${open ? 'open' : ''}>
       <summary>
-        <span class="sms-title">📱 피드백 부탁 문자 보내기</span>
-        <span class="muted">${reachable.length ? `${reachable.length}명에게 보낼 수 있어요` : '보낼 수 있는 사람이 없어요'}</span>
+        <span class="sms-title">${title}</span>
+        <span class="muted">${status}</span>
       </summary>
-      ${open ? '<p class="sms-lead">🎉 영상을 올렸어요! 피드백할 사람에게 문자로 알려 보세요.</p>' : ''}
-      <div class="sms-preview"><span>“${esc(smsText())}”</span><button type="button" class="btn ghost small" id="sms-copy">내용 복사</button></div>
-      ${phone ? phoneBody : pcBody}
+      ${open ? `<p class="sms-lead">${lead}</p>` : ''}
+      <div class="sms-preview"><span>“${esc(text)}”</span><button type="button" class="btn ghost small" id="sms-copy" data-text="${esc(text)}">내용 복사</button></div>
+      ${canTextHere() ? phoneBody : pcBody}
     </details>`;
 }
 

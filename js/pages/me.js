@@ -1,4 +1,4 @@
-// 내 정보: 이름 바꾸기 · 휴대폰 번호(피드백 부탁 문자) · 비밀번호 바꾸기 · 로그아웃
+// 내 정보: 이름 바꾸기 · 휴대폰 번호(피드백 부탁 · 피드백 완료 문자) · 비밀번호 바꾸기 · 로그아웃
 import { $, esc, toast, showError, withBusy, friendlyError } from '../util.js';
 import { sb, state, loadMembers, ROLE_LABEL } from '../store.js';
 
@@ -27,16 +27,17 @@ export async function page(view, { rerender }) {
       </form>
     </div>
     <form class="card form phone-card" id="phone-form">
-      <h2>📱 휴대폰 번호 <span class="muted">(피드백 부탁 문자용 · 선택)</span></h2>
+      <h2>📱 휴대폰 번호 <span class="muted">(피드백 문자용 · 선택)</span></h2>
       ${phoneError ? `<p class="status-banner wait">${state.me.role === 'admin'
         ? '아직 준비 중이에요. 관리자님, Supabase SQL Editor에서 <code>20261210000000_member_phones.sql</code> 을 실행하면 쓸 수 있어요.'
         : '아직 준비 중인 기능이에요.'}</p>` : `
       <ul class="phone-notes">
         <li>회원이 영상을 올리고 <b>나를 피드백할 사람으로 고르면</b>${state.me.role === 'admin' ? ' (관리자는 <b>모든 영상</b>)' : ''}, 그 회원이 “영상 피드백 부탁드립니다!” 문자를 보낼 수 있어요.</li>
-        <li>문자는 <b>올린 회원의 휴대폰</b>에서 나가요. 그래서 그 회원의 문자 앱에 <b>내 번호가 보여요.</b></li>
+        <li>내가 올린 영상에 <b>관리자가 피드백 영상을 올리면</b>, 그 관리자가 “(관리자 이름) 피드백 완료” 문자를 보낼 수 있어요.</li>
+        <li>문자는 <b>보내는 사람의 휴대폰</b>에서 나가요. 그래서 보내는 사람의 문자 앱에 <b>내 번호가 보여요.</b></li>
         <li><b>사이트를 만든 관리자</b>(맨 처음 가입한 관리자)는 회원 관리 화면에서 번호를 볼 수 있어요. 그 밖의 회원 목록 등 다른 곳에는 나오지 않아요. 언제든 <b>번호 지우기</b>로 그만 받을 수 있어요.</li>
       </ul>
-      ${phoneRow ? `<p class="phone-now">지금 등록된 번호: <b>${esc(prettyPhone(phoneRow.phone))}</b></p>` : '<p class="muted">아직 번호를 등록하지 않았어요. 등록하지 않으면 피드백 부탁 문자를 받지 않아요.</p>'}
+      ${phoneRow ? `<p class="phone-now">지금 등록된 번호: <b>${esc(prettyPhone(phoneRow.phone))}</b></p>` : '<p class="muted">아직 번호를 등록하지 않았어요. 등록하지 않으면 피드백 부탁·완료 문자를 받지 않아요.</p>'}
       <label>휴대폰 번호<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-1234-5678" maxlength="13" value="${esc(prettyPhone(phoneRow?.phone))}" required></label>
       <label class="check"><input type="checkbox" name="agree" required ${phoneRow ? 'checked' : ''}> 위 내용을 읽었고, 번호를 알려도 괜찮아요</label>
       <p class="error-text" role="alert"></p>
@@ -80,7 +81,7 @@ export async function page(view, { rerender }) {
     const del = $('#phone-delete', view);
     if (del) {
       del.onclick = () => {
-        if (!confirm('번호를 지울까요? 이제 피드백 부탁 문자를 받지 않아요.')) return;
+        if (!confirm('번호를 지울까요? 이제 피드백 부탁·완료 문자를 받지 않아요.')) return;
         withBusy(del, async () => {
           const { error } = await sb.from('member_phones').delete().eq('user_id', state.me.id);
           if (error) return showError(error);
