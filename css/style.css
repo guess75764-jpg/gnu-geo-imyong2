@@ -107,6 +107,8 @@ code { background: #ebf3f7; padding: .1em .35em; border-radius: 6px; font-size: 
 .center { text-align: center; margin: 1.5rem 0; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .25rem 0 1.1rem; flex-wrap: wrap; }
 .page-head h1 { margin: 0; }
+.page-head .page-note { margin: .35rem 0 0; color: var(--muted); font-size: .95rem; }
+.nowrap { white-space: nowrap; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
 .back { display: inline-block; margin-bottom: .75rem; text-decoration: none; color: var(--muted); font-weight: 500; }
 .back:hover { color: var(--primary); }

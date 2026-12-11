@@ -50,7 +50,10 @@ export async function list(view, { query }) {
 
   view.innerHTML = `
     <div class="page-head">
-      <h1>영상 피드백</h1>
+      <div>
+        <h1>영상 피드백</h1>
+        <p class="page-note">'피드백 완료'되었어도 더욱 더 많은 의견 <span class="nowrap">남겨주세요~</span></p>
+      </div>
       <a class="btn primary" href="#/videos/new">＋ 영상 올리기</a>
     </div>
     <nav class="tabs">${tabs.map(([k, label]) =>
