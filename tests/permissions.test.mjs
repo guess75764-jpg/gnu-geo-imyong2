@@ -133,9 +133,13 @@ test('권한 규칙 전체 흐름', async (t) => {
     await B.c.from('feedbacks').delete().eq('id', data.id);
   });
 
-  await t.test('관리자 피드백은 유튜브 링크가 있어야 한다', async () => {
-    const noLink = await admin.c.from('feedbacks').insert({ submission_id: sid, body: '글만' });
-    assert.ok(noLink.error);
+  await t.test('관리자도 유튜브 링크 없이 글로만 피드백할 수 있다', async () => {
+    const textOnly = await admin.c.from('feedbacks').insert({ submission_id: sid, body: '글만' }).select('id, by_admin, youtube_url').single();
+    assert.ifError(textOnly.error);
+    assert.equal(textOnly.data.by_admin, true, '글 피드백도 관리자 피드백');
+    assert.equal(textOnly.data.youtube_url, null);
+    assert.ok((await admin.c.from('feedbacks').insert({ submission_id: sid })).error, '아무것도 없는 관리자 피드백은 안 됨');
+    assert.ifError((await admin.c.from('feedbacks').delete().eq('id', textOnly.data.id)).error);
     const ok = await admin.c.from('feedbacks').insert({
       submission_id: sid, youtube_url: 'https://youtu.be/aaaaaaaaaaa', body: '전체 피드백',
     }).select('by_admin').single();
@@ -160,8 +164,10 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.equal(ok.data.by_admin, false);
     const c = await C.c.from('feedbacks').insert({ submission_id: sid, rubric: { intro1: 5 } });
     assert.ok(c.error, '볼 수 없는 영상에는 채점기준표도 못 남긴다');
-    const noLink = await admin.c.from('feedbacks').insert({ submission_id: sid, rubric: { intro1: 5 }, overall: '글만' });
-    assert.ok(noLink.error, '관리자는 채점기준표만으로는 안 되고 영상 링크가 있어야 한다');
+    const noLink = await admin.c.from('feedbacks').insert({ submission_id: sid, rubric: { intro1: 5 }, overall: '글만' }).select('id, by_admin').single();
+    assert.ifError(noLink.error, '관리자도 영상 링크 없이 채점기준표·글만으로 피드백할 수 있다');
+    assert.equal(noLink.data.by_admin, true);
+    await admin.c.from('feedbacks').delete().eq('id', noLink.data.id);
     await B.c.from('feedbacks').delete().eq('id', ok.data.id);
   });
 
@@ -210,8 +216,12 @@ test('권한 규칙 전체 흐름', async (t) => {
     const anon = await client().from('feedbacks').update({ body: '익명' }).eq('id', mine.id).select('id');
     assert.ok(anon.error || anon.data.length === 0, '로그인 안 하면 못 고침');
 
-    // 관리자 피드백: 링크를 바꿀 수는 있지만 지울 수는 없다
-    assert.ok((await admin.c.from('feedbacks').update({ youtube_url: null }).eq('id', adminFb.id)).error, '관리자 피드백 링크는 못 지움');
+    // 관리자 피드백: 글이 있으면 링크를 지워도 되고(글 피드백), 다 비울 수는 없다
+    const unlink = await admin.c.from('feedbacks').update({ youtube_url: null }).eq('id', adminFb.id).select('youtube_url, body, by_admin').single();
+    assert.ifError(unlink.error);
+    assert.equal(unlink.data.youtube_url, null);
+    assert.equal(unlink.data.by_admin, true, '링크를 지워도 관리자 피드백');
+    assert.ok((await admin.c.from('feedbacks').update({ youtube_url: null, body: null }).eq('id', adminFb.id)).error, '다 비울 수는 없음');
     const relink = await admin.c.from('feedbacks').update({ youtube_url: 'https://youtu.be/ccccccccccc', body: '전체 피드백 (고침)' })
       .eq('id', adminFb.id).select('youtube_url, by_admin, updated_at').single();
     assert.ifError(relink.error);
@@ -380,10 +390,7 @@ test('권한 규칙 전체 흐름', async (t) => {
     const target = async (who) => (await who.c.rpc('feedback_done_sms_target', { p_submission: sid3 }));
 
     assert.deepEqual((await target(admin)).data, [], '피드백을 올리기 전에는 못 받음');
-    await admin.c.from('feedbacks').insert({ submission_id: sid3, body: '글만 남김' });
-    assert.deepEqual((await target(admin)).data, [], '관리자라도 피드백 영상 없이 글만이면 못 받음');
-
-    assert.ifError((await admin.c.from('feedbacks').insert({ submission_id: sid3, youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    assert.ifError((await admin.c.from('feedbacks').insert({ submission_id: sid3, body: '글로만 피드백' })).error);
     const { data, error } = await target(admin);
     assert.ifError(error);
     assert.equal(data.length, 1, '영상 주인 한 명');
@@ -479,6 +486,9 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.equal((await admin.c.rpc('admin_mail_status')).data[0].kind, 'admin_feedback', '관리자 피드백은 자동으로 알림');
     assert.ifError((await B.c.from('feedbacks').insert({ submission_id: sid3, body: '동료 피드백' })).error);
     assert.equal((await admin.c.rpc('admin_mail_status')).data[0].kind, 'admin_feedback', '동료 피드백은 메일 안 감');
+    const before = (await admin.c.rpc('admin_mail_status')).data.filter((r) => r.kind === 'admin_feedback').length;
+    assert.ifError((await admin.c.from('feedbacks').insert({ submission_id: sid3, body: '관리자 글 피드백' })).error);
+    assert.equal((await admin.c.rpc('admin_mail_status')).data.filter((r) => r.kind === 'admin_feedback').length, before + 1, '관리자 글 피드백도 알림');
     assert.ok((await admin.c.rpc('admin_send_test_mail')).data > 0, '연결 후 테스트 메일 요청');
     assert.ifError((await admin.c.rpc('admin_set_mail_config', { p_webhook_url: '', p_site_url: null })).error, '끄기');
     assert.equal((await admin.c.rpc('admin_mail_config')).data[0].webhook_url, null);

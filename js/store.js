@@ -70,7 +70,8 @@ export function markNoticesSeen() {
 export function statusOf(sub) {
   const feedbacks = sub.feedbacks || [];
   const viewers = (sub.submission_viewers || []).map((v) => v.viewer_id);
-  const adminFeedback = feedbacks.filter((f) => f.by_admin && f.youtube_url);
+  // 관리자 피드백이 하나라도 있으면(영상이든 글이든) '피드백 완료'
+  const adminFeedback = feedbacks.filter((f) => f.by_admin);
   const viewerDone = viewers.filter((id) => feedbacks.some((f) => f.author_id === id));
   return {
     done: adminFeedback.length > 0,

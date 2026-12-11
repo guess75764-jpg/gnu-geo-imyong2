@@ -402,8 +402,8 @@ export async function detail(view, { params, query, rerender }) {
   const std = s.kind === 'lesson' ? findStandard(s.subject, s.unit) : null;
   const sms = isOwner ? await smsTargets(s.id) : null;
   const justUploaded = isOwner && query?.get('new') === '1';
-  // 내가 이 영상에 관리자 피드백 영상을 올렸으면, 영상 올린 회원에게 '피드백 완료' 문자를 보낼 수 있어요
-  const iFedBack = !isOwner && isAdmin() && s.feedbacks.some((f) => f.author_id === myId() && f.by_admin && f.youtube_url);
+  // 내가 이 영상에 관리자 피드백을 올렸으면(영상이든 글이든), 영상 올린 회원에게 '피드백 완료' 문자를 보낼 수 있어요
+  const iFedBack = !isOwner && isAdmin() && s.feedbacks.some((f) => f.author_id === myId() && f.by_admin);
   const doneSms = iFedBack ? await doneSmsTarget(s.id) : null;
   const justFedBack = iFedBack && justPostedFeedback === s.id;
   justPostedFeedback = null;
@@ -426,7 +426,7 @@ export async function detail(view, { params, query, rerender }) {
     <div class="status-banner ${st.done ? 'ok' : 'wait'}">
       ${st.done
         ? `✅ <b>피드백 완료</b> — ${st.adminFeedback.map((f) => `${esc(nameOf(f.author_id))} (${fmtDate(f.created_at, false)})`).join(', ')}`
-        : '⏳ <b>피드백 대기 중</b> — 관리자의 피드백 영상을 기다리고 있어요.'}
+        : '⏳ <b>피드백 대기 중</b> — 관리자의 피드백을 기다리고 있어요.'}
     </div>
 
     ${isOwner ? smsCard(sms, justUploaded) : ''}
@@ -560,7 +560,7 @@ export async function detail(view, { params, query, rerender }) {
       $('[data-cancel-edit]', editForm).onclick = () => closeEdit();
       editForm.onsubmit = (e) => {
         e.preventDefault();
-        const v = box ? checkLessonFeedback(editForm, f.by_admin, { editing: true }) : checkSimpleFeedback(editForm, f.by_admin);
+        const v = box ? checkLessonFeedback(editForm, { editing: true }) : checkSimpleFeedback(editForm);
         if (!v) return;
         withBusy(editForm.querySelector('button[type=submit]'), async () => {
           const { data, error: err } = await sb.from('feedbacks').update(v).eq('id', f.id).select('id');
@@ -609,7 +609,7 @@ export async function detail(view, { params, query, rerender }) {
     }
     form.onsubmit = (e) => {
       e.preventDefault();
-      const v = box ? checkLessonFeedback(form, isAdmin()) : checkSimpleFeedback(form, isAdmin());
+      const v = box ? checkLessonFeedback(form) : checkSimpleFeedback(form);
       if (!v) return;
       const row = { submission_id: s.id, ...v };
       withBusy(form.querySelector('button[type=submit]'), async () => {
@@ -626,14 +626,14 @@ export async function detail(view, { params, query, rerender }) {
 
 // 수업 실연 피드백(채점기준표) 칸 확인 → 저장할 값 { youtube_url, rubric, habits, … } 또는 null(오류·취소)
 // (미리보기 화면, 피드백 고치기에서도 같은 확인을 써요)
-export function checkLessonFeedback(form, admin, { editing = false } = {}) {
+// (관리자도 영상 링크 없이 채점기준표·글만으로 피드백할 수 있어요)
+export function checkLessonFeedback(form, { editing = false } = {}) {
   const errorBox = $('.error-text', form);
   const box = $('.rubric', form);
   errorBox.textContent = '';
   const link = form.youtube_url.value.trim();
   const ytid = link ? youtubeId(link) : null;
   if (link && !ytid) { errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.'; return null; }
-  if (admin && !ytid) { errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.'; return null; }
   const v = readRubricForm(box);
   // 채점기준표가 생기기 전에 남긴 글 피드백을 고칠 때만 '글 피드백' 칸이 있어요
   if (form.body) v.body = form.body.value.trim() || null;
@@ -653,30 +653,28 @@ export function checkLessonFeedback(form, admin, { editing = false } = {}) {
 }
 
 // 채점기준표 없는 피드백(면접 영상 등) 칸 확인 → { youtube_url, body } 또는 null
-function checkSimpleFeedback(form, admin) {
+function checkSimpleFeedback(form) {
   const errorBox = $('.error-text', form);
   errorBox.textContent = '';
   const link = form.youtube_url.value.trim();
   const ytid = link ? youtubeId(link) : null;
   if (link && !ytid) { errorBox.textContent = '유튜브 영상 링크를 확인해 주세요.'; return null; }
-  if (admin && !ytid) { errorBox.textContent = '관리자 피드백은 유튜브 영상 링크가 필요해요.'; return null; }
   const body = form.body.value.trim();
   if (!ytid && !body) { errorBox.textContent = '영상 링크나 글 중 하나는 적어 주세요.'; return null; }
   return { youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null };
 }
 
-// 내 피드백 고치기 칸 (남긴 피드백 자리에 펼쳐져요). 관리자 피드백이면 영상 링크가 꼭 있어야 해요.
+// 내 피드백 고치기 칸 (남긴 피드백 자리에 펼쳐져요)
 function feedbackEditForm(f, withRubric, meta) {
-  const admin = f.by_admin;
   return `
     <form class="feedback-form edit-form" data-edit-form="${f.id}">
       <h3>✏️ 피드백 고치기</h3>
-      <label>피드백 영상 유튜브 링크 ${admin ? '<span class="req">(필수)</span>' : '<span class="muted">(선택)</span>'}
+      <label>피드백 영상 유튜브 링크 <span class="muted">(영상으로 피드백할 때만)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off" value="${esc(f.youtube_url || '')}"></label>
       ${withRubric ? rubricForm({ ...meta, evaluator: nameOf(f.author_id) }, 'edit-note') : ''}
       ${!withRubric || f.body ? `
-      <label>${admin ? '한 줄 코멘트' : '글 피드백'} <span class="muted">(선택)</span>
-        <textarea name="body" rows="${admin && !f.body ? 2 : 4}" maxlength="3000">${esc(f.body || '')}</textarea></label>` : ''}
+      <label>글 피드백 <span class="muted">(선택)</span>
+        <textarea name="body" rows="4" maxlength="3000">${esc(f.body || '')}</textarea></label>` : ''}
       <p class="error-text" role="alert"></p>
       <div class="form-actions">
         <button class="btn ghost" type="button" data-cancel-edit>취소</button>
@@ -718,7 +716,7 @@ function feedbackDraft(submissionId) {
 // ---------------------------------------------------------------------
 // 문자 보내기 (보내는 사람의 휴대폰 문자 앱을 열어 줌 — 사이트 비용 없음)
 //  - 피드백 부탁 문자: 영상 올린 회원 → 관리자 + 지정한 회원
-//  - 피드백 완료 문자: 피드백 영상을 올린 관리자 → 영상 올린 회원
+//  - 피드백 완료 문자: 피드백을 올린 관리자 → 영상 올린 회원
 // ---------------------------------------------------------------------
 const requestText = () => `영상 피드백 부탁드립니다! ${state.me.name}`;
 const doneText = () => `${state.me.name} 피드백 완료`;
@@ -772,7 +770,7 @@ function smsCard(targets, open) {
   });
 }
 
-// 피드백 완료 문자 (이 영상에 관리자 피드백 영상을 올린 관리자에게만 보여요)
+// 피드백 완료 문자 (이 영상에 관리자 피드백을 올린 관리자에게만 보여요)
 function doneSmsCard(targets, open) {
   if (!targets) return smsNotReady('📱 피드백 완료 문자', '20261217000000_feedback_done_sms.sql', isSiteOwner());
   if (!targets.length) return '';
@@ -875,11 +873,11 @@ export function feedbackItem(f, meta, { actions = true } = {}) {
 export function lessonFeedbackForm(admin, meta, { preview = false } = {}) {
   return `
     <form class="feedback-form" id="feedback-form">
-      <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
+      <h3>${admin ? '관리자 피드백 올리기' : '피드백 남기기'}</h3>
       <p class="hint">${admin
-        ? '피드백 영상을 유튜브에 <b>일부 공개</b>로 올리고 링크를 붙여 넣은 뒤, 바로 아래 <b>채점기준표</b>를 체크해 주세요. 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
+        ? '아래 <b>채점기준표</b>를 체크하고, 하고 싶은 말을 적어 주세요. 글자 수 제한이 없어요. 피드백 영상을 녹화했다면 유튜브에 <b>일부 공개</b>로 올린 링크도 붙여 넣으세요. <b>글로만 피드백해도 돼요.</b> 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
         : '아래 <b>채점기준표</b>를 체크하고, 하고 싶은 말을 적어 주세요. 글자 수 제한이 없어요. 영상으로 피드백했다면 링크도 붙여 넣으세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
-      <label>피드백 영상 유튜브 링크 ${admin ? '<span class="req">(필수)</span>' : '<span class="muted">(영상으로 피드백할 때만)</span>'}
+      <label>피드백 영상 유튜브 링크 <span class="muted">(영상으로 피드백할 때만)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
       ${rubricForm({ ...meta, evaluator: state.me.name })}
       <p class="error-text" id="feedback-error" role="alert"></p>
@@ -896,15 +894,15 @@ function feedbackForm(s, rubric, meta) {
   if (lesson && rubric) return lessonFeedbackForm(admin, meta);
   return `
     <form class="feedback-form" id="feedback-form">
-      <h3>${admin ? '관리자 피드백 영상 올리기' : '피드백 남기기'}</h3>
+      <h3>${admin ? '관리자 피드백 올리기' : '피드백 남기기'}</h3>
       ${lesson && admin ? '<p class="status-banner wait">채점기준표를 쓰려면 Supabase SQL Editor에서 <code>20261213000000_feedback_rubric.sql</code> 을 한 번 실행해 주세요.</p>' : ''}
       <p class="hint">${admin
-        ? '피드백 영상을 유튜브에 <b>일부 공개</b>로 올리고 링크를 붙여 넣으세요. 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
+        ? '피드백 영상 링크나 글 중 하나 이상 적어 주세요. 영상은 유튜브에 <b>일부 공개</b>로 올린 링크를 붙여 넣고, <b>글로만 피드백해도 돼요.</b> 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
         : '영상 링크나 글 중 하나 이상 적어 주세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
-      <label>피드백 영상 유튜브 링크 ${admin ? '<span class="req">(필수)</span>' : '<span class="muted">(선택)</span>'}
+      <label>피드백 영상 유튜브 링크 <span class="muted">(선택)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
-      <label>${admin ? '한 줄 코멘트' : '글 피드백'} <span class="muted">(선택)</span>
-        <textarea name="body" rows="${admin ? 2 : 4}" maxlength="3000" placeholder="${admin ? '예: 전개 2 활동 설명 부분을 중점적으로 보세요' : '좋았던 점, 고치면 좋을 점을 적어 주세요'}"></textarea></label>
+      <label>글 피드백 <span class="muted">(선택)</span>
+        <textarea name="body" rows="4" maxlength="3000" placeholder="좋았던 점, 고치면 좋을 점을 적어 주세요"></textarea></label>
       <p class="error-text" id="feedback-error" role="alert"></p>
       <div class="form-actions"><button class="btn primary" type="submit">${admin ? '피드백 올리기 (완료 처리)' : '피드백 남기기'}</button></div>
     </form>`;

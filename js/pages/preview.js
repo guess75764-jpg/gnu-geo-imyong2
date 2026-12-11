@@ -58,7 +58,7 @@ export function rubricPreview(body) {
     bindRubricForm($('.rubric', form));
     form.onsubmit = (e) => {
       e.preventDefault();
-      const values = checkLessonFeedback(form, admin);
+      const values = checkLessonFeedback(form);
       if (!values) return;
       toast('미리보기라서 저장하지 않았어요. 회원에게 보이는 모습을 보여 드릴게요.');
       show('result', { id: 'preview', author_id: state.me.id, by_admin: admin, body: null, created_at: new Date().toISOString(), ...values });
