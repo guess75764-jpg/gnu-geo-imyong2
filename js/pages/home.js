@@ -5,7 +5,7 @@ import { sb, state, myId, isAdmin, statusOf } from '../store.js';
 export async function page(view) {
   const [notices, subs] = await Promise.all([
     sb.from('notices').select('id, title, created_at').order('created_at', { ascending: false }).limit(5),
-    sb.from('submissions').select('id, owner_id, submission_viewers(viewer_id), feedbacks(author_id, youtube_url, by_admin)'),
+    sb.from('submissions').select('id, owner_id, submission_viewers(viewer_id), feedbacks(author_id, by_admin)'),
   ]);
   if (notices.error) throw notices.error;
   if (subs.error) throw subs.error;

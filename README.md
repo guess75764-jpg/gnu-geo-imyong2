@@ -34,6 +34,7 @@
 - 로그인하지 않은 사람은 아무것도 못 본다.
 - 회원 영상(`submissions`)과 지도안 사진(`plans` 저장소)은 **올린 사람 + 지정한 회원 + 관리자**만 볼 수 있다.
 - 피드백은 영상을 볼 수 있는 사람만 남기고 볼 수 있다. 피드백에는 영상 링크·글·채점기준표 체크 중 하나가 있어야 한다(`has_content`). 관리자 피드백(`by_admin`, 영상이든 글이든)이 하나라도 있으면 "피드백 완료". (2026-12-11까지는 관리자 피드백에 유튜브 링크가 필수였음 — `20261219000000_admin_text_feedback.sql`에서 뺌)
+- 피드백 영상 링크(`feedbacks.youtube_url`)는 그 피드백을 올린 사람과 영상 주인만 받는다(`20261220000000_feedback_video_private.sql`). 표의 `youtube_url` 칸은 열 권한(`grant select (칸 목록)`)에서 빼서 아무도 바로 못 읽고(`select('*')`도 안 됨), `feedback_videos(영상)` 함수가 그 영상의 '영상 피드백' 목록을 주되 링크는 올린 사람·영상 주인에게만, 다른 사람(다른 관리자·지정 회원)에게는 빈칸(화면에 🔒 안내)으로 준다. 글·채점기준표 칸은 그 영상을 볼 수 있는 사람 모두. **feedbacks 표에 칸을 새로 만들면 그 migration에서 `grant select (새 칸) on public.feedbacks to authenticated`도 해야 화면에서 읽힌다.**
 - 피드백 고치기: 남긴 본인만(`본인 피드백 수정` 규칙). `check_feedback` 트리거가 고칠 때 `submission_id`·`author_id`·`created_at`·`by_admin`을 원래 값으로 되돌리고, 내용(링크·글·채점기준표)이 바뀌었을 때만 `updated_at`을 남긴다(화면에 '수정됨'). 메일 알림은 처음 올릴 때(insert)만.
 - 수업 실연 영상의 피드백에는 채점기준표(`js/rubric.js`, '중등 임용 2차 실연 평가 피드백 척도' 22항목 × 5단계)를 붙인다. 체크는 `feedbacks.rubric`(jsonb, `{"intro1": 5}` — 5 매우 적절 ~ 1 매우 미흡, 값 1~5만 허용), 글 칸 4개는 `habits`·`good_points`·`to_improve`·`overall`(글자 수 제한 없음). 면접 영상은 예전 칸(`body`, 3000자) 그대로. 쓰던 피드백은 브라우저 localStorage(`fb-draft:영상:회원`)에 임시 저장, 올리면 지움.
 - 관리자 → 📋 채점기준표 미리보기: 영상 없이 같은 피드백 칸(`lessonFeedbackForm`·`checkLessonFeedback`·`feedbackItem`)을 예시로 보여 주고 저장하지 않는다. 관리자 메뉴 전체가 맨 처음 가입한 회원(=자동 관리자, `isSiteOwner()` — 가입 시각이 가장 이른 회원이면서 관리자)에게만 보인다. 데이터를 읽지 않는 화면이라 화면에서만 확인한다.

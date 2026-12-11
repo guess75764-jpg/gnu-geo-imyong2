@@ -10,7 +10,9 @@ import {
 } from '../store.js';
 import { rubricForm, bindRubricForm, readRubricForm, fillRubricForm, rubricView, ITEM_COUNT } from '../rubric.js';
 
-const SELECT = '*, submission_viewers(viewer_id), feedbacks(id, author_id, youtube_url, by_admin, created_at)';
+const SELECT = '*, submission_viewers(viewer_id), feedbacks(id, author_id, by_admin, created_at)';
+// 피드백 표에서 바로 읽는 칸 — 피드백 영상 링크(youtube_url)는 빼고, feedback_videos 함수로 따로 받아요
+const FEEDBACK_COLS = 'id, submission_id, author_id, by_admin, body, rubric, habits, good_points, to_improve, overall, created_at, updated_at';
 
 // ---------------------------------------------------------------------
 // 목록
@@ -386,7 +388,7 @@ export async function create(view) {
 // ---------------------------------------------------------------------
 export async function detail(view, { params, query, rerender }) {
   const { data: s, error } = await sb.from('submissions')
-    .select('*, submission_viewers(viewer_id), feedbacks(*)')
+    .select(`*, submission_viewers(viewer_id), feedbacks(${FEEDBACK_COLS})`)
     .eq('id', params.id).maybeSingle();
   if (error) throw error;
   if (!s) {
@@ -394,6 +396,7 @@ export async function detail(view, { params, query, rerender }) {
       <p class="muted">지워졌거나, 나에게 공개되지 않은 영상이에요.</p><a class="btn" href="#/videos">목록으로</a></div>`;
     return;
   }
+  await attachFeedbackVideos(s);
   const st = statusOf(s);
   const isOwner = s.owner_id === myId();
   const canDelete = isOwner || isAdmin();
@@ -664,11 +667,15 @@ function checkSimpleFeedback(form) {
   return { youtube_url: ytid ? youtubeUrl(ytid) : null, body: body || null };
 }
 
+// 피드백 영상 링크 칸 아래 안내: 누가 무엇을 볼 수 있는지
+const videoPrivacyNote = (withRubric) => `<p class="tiny muted video-privacy">🔒 피드백 영상은 <b>올린 사람과 영상 주인만</b> 볼 수 있어요. ${withRubric ? '글과 채점기준표는' : '글은'} 이 영상을 볼 수 있는 사람 모두 봐요.</p>`;
+
 // 내 피드백 고치기 칸 (남긴 피드백 자리에 펼쳐져요)
 function feedbackEditForm(f, withRubric, meta) {
   return `
     <form class="feedback-form edit-form" data-edit-form="${f.id}">
       <h3>✏️ 피드백 고치기</h3>
+      ${videoPrivacyNote(withRubric)}
       <label>피드백 영상 유튜브 링크 <span class="muted">(영상으로 피드백할 때만)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off" value="${esc(f.youtube_url || '')}"></label>
       ${withRubric ? rubricForm({ ...meta, evaluator: nameOf(f.author_id) }, 'edit-note') : ''}
@@ -850,6 +857,23 @@ async function drawSmsQrs(root) {
   }
 }
 
+// 피드백 영상 링크 붙이기: 링크는 그 피드백을 올린 사람과 영상 주인만 받아요(데이터베이스가 걸러 줌).
+// 다른 사람에게는 "피드백 영상이 있다"는 것만 알려 줘요(video_hidden).
+async function attachFeedbackVideos(s) {
+  let { data, error } = await sb.rpc('feedback_videos', { p_submission: s.id });
+  if (error) {
+    // SQL(20261220000000_feedback_video_private.sql) 실행 전: 예전처럼 링크를 표에서 바로 읽어요
+    const old = await sb.from('feedbacks').select('id, youtube_url').eq('submission_id', s.id).not('youtube_url', 'is', null);
+    if (old.error) throw error;
+    data = old.data.map((r) => ({ feedback_id: r.id, youtube_url: r.youtube_url }));
+  }
+  const links = new Map(data.map((r) => [r.feedback_id, r.youtube_url]));
+  for (const f of s.feedbacks) {
+    f.youtube_url = links.get(f.id) || null;
+    f.video_hidden = links.has(f.id) && !f.youtube_url;
+  }
+}
+
 export function feedbackItem(f, meta, { actions = true } = {}) {
   const mine = f.author_id === myId();
   return `
@@ -857,7 +881,7 @@ export function feedbackItem(f, meta, { actions = true } = {}) {
       <header>
         <b>${esc(nameOf(f.author_id))}</b>
         ${f.by_admin ? '<span class="tag admin">관리자</span>' : ''}
-        ${f.youtube_url ? '<span class="tag">🎬 영상 피드백</span>' : '<span class="tag">✍️ 글 피드백</span>'}
+        ${f.youtube_url || f.video_hidden ? '<span class="tag">🎬 영상 피드백</span>' : '<span class="tag">✍️ 글 피드백</span>'}
         <span class="muted">${fmtDate(f.created_at)}</span>
         ${f.updated_at ? `<span class="muted edited" title="${fmtDate(f.updated_at)}에 고쳤어요">· 수정됨 ${fmtDate(f.updated_at)}</span>` : ''}
         ${actions && (mine || isAdmin()) ? `<span class="fb-actions">
@@ -865,6 +889,7 @@ export function feedbackItem(f, meta, { actions = true } = {}) {
           <button class="link-btn danger" data-delete-feedback="${f.id}">지우기</button></span>` : ''}
       </header>
       ${f.youtube_url ? youtubeEmbed(f.youtube_url) : ''}
+      ${f.video_hidden ? '<p class="video-locked">🔒 피드백 영상은 올린 사람과 영상 주인만 볼 수 있어요.</p>' : ''}
       ${rubricView(f, { ...meta, evaluator: nameOf(f.author_id) })}
       ${f.body ? `<p class="feedback-body">${linkify(f.body)}</p>` : ''}
     </article>`;
@@ -877,6 +902,7 @@ export function lessonFeedbackForm(admin, meta, { preview = false } = {}) {
       <p class="hint">${admin
         ? '아래 <b>채점기준표</b>를 체크하고, 하고 싶은 말을 적어 주세요. 글자 수 제한이 없어요. 피드백 영상을 녹화했다면 유튜브에 <b>일부 공개</b>로 올린 링크도 붙여 넣으세요. <b>글로만 피드백해도 돼요.</b> 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
         : '아래 <b>채점기준표</b>를 체크하고, 하고 싶은 말을 적어 주세요. 글자 수 제한이 없어요. 영상으로 피드백했다면 링크도 붙여 넣으세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
+      ${videoPrivacyNote(true)}
       <label>피드백 영상 유튜브 링크 <span class="muted">(영상으로 피드백할 때만)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
       ${rubricForm({ ...meta, evaluator: state.me.name })}
@@ -899,6 +925,7 @@ function feedbackForm(s, rubric, meta) {
       <p class="hint">${admin
         ? '피드백 영상 링크나 글 중 하나 이상 적어 주세요. 영상은 유튜브에 <b>일부 공개</b>로 올린 링크를 붙여 넣고, <b>글로만 피드백해도 돼요.</b> 올리면 이 영상은 <b>"피드백 완료"</b>로 바뀌어요.'
         : '영상 링크나 글 중 하나 이상 적어 주세요. 남기면 내 이름 옆에 <b>"피드백 완료"</b>가 표시돼요.'}</p>
+      ${videoPrivacyNote(false)}
       <label>피드백 영상 유튜브 링크 <span class="muted">(선택)</span>
         <input name="youtube_url" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off"></label>
       <label>글 피드백 <span class="muted">(선택)</span>

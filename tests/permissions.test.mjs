@@ -20,6 +20,14 @@ async function signUp(label, name) {
   return { c, id: data.user.id, email };
 }
 
+// 피드백 표에서 바로 읽을 수 있는 칸 — 피드백 영상 링크(youtube_url)는 feedback_videos 함수로만
+const FB_COLS = 'id, submission_id, author_id, by_admin, body, rubric, habits, good_points, to_improve, overall, created_at, updated_at';
+const videoLinks = async (who, submission) => {
+  const { data, error } = await who.c.rpc('feedback_videos', { p_submission: submission });
+  assert.ifError(error);
+  return Object.fromEntries(data.map((r) => [r.feedback_id, r.youtube_url]));
+};
+
 const png = new Blob([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' });
 
 test('권한 규칙 전체 흐름', async (t) => {
@@ -134,10 +142,10 @@ test('권한 규칙 전체 흐름', async (t) => {
   });
 
   await t.test('관리자도 유튜브 링크 없이 글로만 피드백할 수 있다', async () => {
-    const textOnly = await admin.c.from('feedbacks').insert({ submission_id: sid, body: '글만' }).select('id, by_admin, youtube_url').single();
+    const textOnly = await admin.c.from('feedbacks').insert({ submission_id: sid, body: '글만' }).select('id, by_admin').single();
     assert.ifError(textOnly.error);
     assert.equal(textOnly.data.by_admin, true, '글 피드백도 관리자 피드백');
-    assert.equal(textOnly.data.youtube_url, null);
+    assert.equal(textOnly.data.id in await videoLinks(admin, sid), false, '영상 피드백 목록에 없음');
     assert.ok((await admin.c.from('feedbacks').insert({ submission_id: sid })).error, '아무것도 없는 관리자 피드백은 안 됨');
     assert.ifError((await admin.c.from('feedbacks').delete().eq('id', textOnly.data.id)).error);
     const ok = await admin.c.from('feedbacks').insert({
@@ -172,22 +180,64 @@ test('권한 규칙 전체 흐름', async (t) => {
   });
 
   await t.test('A(주인)는 피드백 2개와 공개 대상 B를 본다', async () => {
-    const f = await A.c.from('feedbacks').select('author_id, youtube_url').eq('submission_id', sid);
+    const f = await A.c.from('feedbacks').select('author_id, body').eq('submission_id', sid);
+    assert.ifError(f.error);
     assert.equal(f.data.length, 2);
     const v = await A.c.from('submission_viewers').select('viewer_id').eq('submission_id', sid);
     assert.deepEqual(v.data.map((x) => x.viewer_id), [B.id]);
   });
 
+  await t.test('피드백 영상 링크는 올린 사람과 영상 주인만, 글·척도는 볼 수 있는 사람 모두', async () => {
+    const adminFb = (await admin.c.from('feedbacks').select(FB_COLS).eq('submission_id', sid).eq('author_id', admin.id).single()).data;
+    const url = 'https://youtu.be/aaaaaaaaaaa';
+
+    // 표에서 링크 칸은 아무도 바로 못 읽는다 (올린 사람·주인도 함수로만)
+    for (const who of [A, B, admin]) {
+      assert.ok((await who.c.from('feedbacks').select('youtube_url').eq('submission_id', sid)).error, '링크 칸 직접 읽기 막힘');
+      assert.ok((await who.c.from('feedbacks').select('*').eq('submission_id', sid)).error, "select('*')도 막힘");
+      assert.ok((await who.c.from('feedbacks').select('id').eq('youtube_url', url)).error, '링크로 찾아보기도 막힘');
+    }
+
+    // 지정 회원 B: 관리자 피드백의 글·체크는 보이고, 영상은 "있다"는 것만
+    const seen = await B.c.from('feedbacks').select(FB_COLS).eq('id', adminFb.id).single();
+    assert.ifError(seen.error);
+    assert.equal(seen.data.body, '전체 피드백', '글 피드백은 보임');
+    assert.deepEqual(await videoLinks(B, sid), { [adminFb.id]: null }, 'B에게는 링크 없이 "영상 있음"만');
+
+    // 올린 관리자와 영상 주인 A는 링크를 받는다
+    assert.deepEqual(await videoLinks(admin, sid), { [adminFb.id]: url });
+    assert.deepEqual(await videoLinks(A, sid), { [adminFb.id]: url });
+
+    // B가 영상으로 피드백하면: B 자신과 주인 A만 링크, 올리지 않은 다른 관리자는 빈칸
+    const bVideo = await B.c.from('feedbacks').insert({ submission_id: sid, youtube_url: 'https://youtu.be/ddddddddddd' }).select('id').single();
+    assert.ifError(bVideo.error);
+    assert.equal((await videoLinks(B, sid))[bVideo.data.id], 'https://youtu.be/ddddddddddd');
+    assert.equal((await videoLinks(A, sid))[bVideo.data.id], 'https://youtu.be/ddddddddddd');
+    assert.equal((await videoLinks(admin, sid))[bVideo.data.id], null, '관리자도 남이 올린 피드백 영상은 빈칸');
+
+    // 다른 관리자(C를 잠깐 관리자로): 글은 보이고 링크는 빈칸
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: C.id, new_role: 'admin' })).error);
+    assert.equal((await C.c.from('feedbacks').select(FB_COLS).eq('id', adminFb.id).single()).data.body, '전체 피드백');
+    assert.deepEqual(await videoLinks(C, sid), { [adminFb.id]: null, [bVideo.data.id]: null }, '다른 관리자는 링크 빈칸');
+    assert.ifError((await admin.c.rpc('admin_set_role', { target: C.id, new_role: 'student' })).error);
+
+    // 볼 수 없는 사람(C)·로그인 안 한 사람은 아무것도 못 받는다
+    assert.deepEqual(await videoLinks(C, sid), {}, '볼 수 없는 영상은 빈 목록');
+    assert.ok((await client().rpc('feedback_videos', { p_submission: sid })).error, '로그인 안 하면 못 씀');
+
+    assert.ifError((await B.c.from('feedbacks').delete().eq('id', bVideo.data.id)).error);
+  });
+
   await t.test('피드백 고치기: 본인 것만, 링크·글·체크만 바뀐다', async () => {
-    const mine = (await B.c.from('feedbacks').select('*').eq('submission_id', sid).eq('author_id', B.id).single()).data;
-    const adminFb = (await admin.c.from('feedbacks').select('*').eq('submission_id', sid).eq('author_id', admin.id).single()).data;
+    const mine = (await B.c.from('feedbacks').select(FB_COLS).eq('submission_id', sid).eq('author_id', B.id).single()).data;
+    const adminFb = (await admin.c.from('feedbacks').select(FB_COLS).eq('submission_id', sid).eq('author_id', admin.id).single()).data;
     assert.equal(mine.updated_at, null, '처음에는 고친 기록이 없다');
 
     const same = await B.c.from('feedbacks').update({ body: mine.body }).eq('id', mine.id).select('updated_at').single();
     assert.ifError(same.error);
     assert.equal(same.data.updated_at, null, '같은 내용으로 저장하면 "수정됨"이 붙지 않는다');
 
-    const ed = await B.c.from('feedbacks').update({ body: '도입이 정말 좋아요', rubric: { intro1: 4 } }).eq('id', mine.id).select('*').single();
+    const ed = await B.c.from('feedbacks').update({ body: '도입이 정말 좋아요', rubric: { intro1: 4 } }).eq('id', mine.id).select(FB_COLS).single();
     assert.ifError(ed.error);
     assert.equal(ed.data.body, '도입이 정말 좋아요');
     assert.deepEqual(ed.data.rubric, { intro1: 4 });
@@ -217,15 +267,15 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.ok(anon.error || anon.data.length === 0, '로그인 안 하면 못 고침');
 
     // 관리자 피드백: 글이 있으면 링크를 지워도 되고(글 피드백), 다 비울 수는 없다
-    const unlink = await admin.c.from('feedbacks').update({ youtube_url: null }).eq('id', adminFb.id).select('youtube_url, body, by_admin').single();
+    const unlink = await admin.c.from('feedbacks').update({ youtube_url: null }).eq('id', adminFb.id).select('body, by_admin').single();
     assert.ifError(unlink.error);
-    assert.equal(unlink.data.youtube_url, null);
+    assert.equal(adminFb.id in await videoLinks(admin, sid), false, '링크가 지워짐');
     assert.equal(unlink.data.by_admin, true, '링크를 지워도 관리자 피드백');
     assert.ok((await admin.c.from('feedbacks').update({ youtube_url: null, body: null }).eq('id', adminFb.id)).error, '다 비울 수는 없음');
     const relink = await admin.c.from('feedbacks').update({ youtube_url: 'https://youtu.be/ccccccccccc', body: '전체 피드백 (고침)' })
-      .eq('id', adminFb.id).select('youtube_url, by_admin, updated_at').single();
+      .eq('id', adminFb.id).select('by_admin, updated_at').single();
     assert.ifError(relink.error);
-    assert.equal(relink.data.youtube_url, 'https://youtu.be/ccccccccccc');
+    assert.equal((await videoLinks(admin, sid))[adminFb.id], 'https://youtu.be/ccccccccccc');
     assert.equal(relink.data.by_admin, true, '관리자 피드백 표시는 그대로');
     assert.ok(relink.data.updated_at);
 

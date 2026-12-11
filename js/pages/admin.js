@@ -147,7 +147,7 @@ function makeTempPassword() {
 // ---------------------------------------------------------------------
 async function videos(body, { query }) {
   const { data, error } = await sb.from('submissions')
-    .select('*, submission_viewers(viewer_id), feedbacks(author_id, youtube_url, by_admin, created_at)')
+    .select('*, submission_viewers(viewer_id), feedbacks(author_id, by_admin, created_at)')
     .order('created_at', { ascending: false });
   if (error) throw error;
   const waitingOnly = query.get('waiting') === '1';
