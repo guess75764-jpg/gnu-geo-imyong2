@@ -172,6 +172,58 @@ test('권한 규칙 전체 흐름', async (t) => {
     assert.deepEqual(v.data.map((x) => x.viewer_id), [B.id]);
   });
 
+  await t.test('피드백 고치기: 본인 것만, 링크·글·체크만 바뀐다', async () => {
+    const mine = (await B.c.from('feedbacks').select('*').eq('submission_id', sid).eq('author_id', B.id).single()).data;
+    const adminFb = (await admin.c.from('feedbacks').select('*').eq('submission_id', sid).eq('author_id', admin.id).single()).data;
+    assert.equal(mine.updated_at, null, '처음에는 고친 기록이 없다');
+
+    const same = await B.c.from('feedbacks').update({ body: mine.body }).eq('id', mine.id).select('updated_at').single();
+    assert.ifError(same.error);
+    assert.equal(same.data.updated_at, null, '같은 내용으로 저장하면 "수정됨"이 붙지 않는다');
+
+    const ed = await B.c.from('feedbacks').update({ body: '도입이 정말 좋아요', rubric: { intro1: 4 } }).eq('id', mine.id).select('*').single();
+    assert.ifError(ed.error);
+    assert.equal(ed.data.body, '도입이 정말 좋아요');
+    assert.deepEqual(ed.data.rubric, { intro1: 4 });
+    assert.ok(ed.data.updated_at, '고치면 고친 시각이 남는다');
+    assert.equal(ed.data.created_at, mine.created_at, '처음 올린 시각은 그대로');
+
+    // 다른 영상으로 옮기거나, 작성자·올린 시각·관리자 표시를 바꿀 수 없다
+    const otherSid = crypto.randomUUID();
+    assert.ifError((await C.c.from('submissions').insert({ id: otherSid, kind: 'interview', recipe_page: '1', youtube_url: 'https://youtu.be/dQw4w9WgXcQ' })).error);
+    const moved = await B.c.from('feedbacks')
+      .update({ submission_id: otherSid, author_id: C.id, created_at: '2000-01-01T00:00:00Z', by_admin: true, body: '옮기기' })
+      .eq('id', mine.id).select('submission_id, author_id, created_at, by_admin, body').single();
+    assert.ifError(moved.error);
+    assert.equal(moved.data.submission_id, sid, '다른 영상으로 못 옮김');
+    assert.equal(moved.data.author_id, B.id, '작성자는 그대로');
+    assert.equal(moved.data.created_at, mine.created_at, '올린 시각은 그대로');
+    assert.equal(moved.data.by_admin, false, '관리자 피드백인 척할 수 없음');
+    assert.equal((await C.c.from('feedbacks').select('id').eq('submission_id', otherSid)).data.length, 0, 'C의 영상에는 피드백이 없다');
+    assert.ifError((await C.c.from('submissions').delete().eq('id', otherSid)).error);
+
+    // 남의 피드백은 못 고친다 (관리자도 남의 것은 못 고침)
+    assert.equal((await B.c.from('feedbacks').update({ body: '몰래 고침' }).eq('id', adminFb.id).select('id')).data.length, 0, 'B는 관리자 피드백을 못 고침');
+    assert.equal((await admin.c.from('feedbacks').update({ body: '관리자가 고침' }).eq('id', mine.id).select('id')).data.length, 0, '관리자도 남의 피드백은 못 고침');
+    assert.equal((await A.c.from('feedbacks').update({ body: '주인이 고침' }).eq('id', mine.id).select('id')).data.length, 0, '영상 주인도 남의 피드백은 못 고침');
+    assert.equal((await A.c.from('feedbacks').select('body').eq('id', mine.id).single()).data.body, '옮기기', '내용은 그대로');
+    const anon = await client().from('feedbacks').update({ body: '익명' }).eq('id', mine.id).select('id');
+    assert.ok(anon.error || anon.data.length === 0, '로그인 안 하면 못 고침');
+
+    // 관리자 피드백: 링크를 바꿀 수는 있지만 지울 수는 없다
+    assert.ok((await admin.c.from('feedbacks').update({ youtube_url: null }).eq('id', adminFb.id)).error, '관리자 피드백 링크는 못 지움');
+    const relink = await admin.c.from('feedbacks').update({ youtube_url: 'https://youtu.be/ccccccccccc', body: '전체 피드백 (고침)' })
+      .eq('id', adminFb.id).select('youtube_url, by_admin, updated_at').single();
+    assert.ifError(relink.error);
+    assert.equal(relink.data.youtube_url, 'https://youtu.be/ccccccccccc');
+    assert.equal(relink.data.by_admin, true, '관리자 피드백 표시는 그대로');
+    assert.ok(relink.data.updated_at);
+
+    // 아무것도 없게 고칠 수는 없다, 잘못된 체크 값도 안 된다
+    assert.ok((await B.c.from('feedbacks').update({ body: null, rubric: null }).eq('id', mine.id)).error, '빈 피드백으로는 못 고침');
+    assert.ok((await B.c.from('feedbacks').update({ rubric: { intro1: 9 } }).eq('id', mine.id)).error, '체크는 1~5만');
+  });
+
   await t.test('다른 사람 영상의 공개 대상은 바꿀 수 없다', async () => {
     const r = await B.c.from('submission_viewers').insert({ submission_id: sid, viewer_id: C.id });
     assert.ok(r.error);

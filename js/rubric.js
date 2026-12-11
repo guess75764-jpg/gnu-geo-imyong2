@@ -90,7 +90,8 @@ function table(cell) {
 }
 
 // 피드백 쓰기: 표 그대로 체크 + 글 칸 4개
-export function rubricForm(meta) {
+// (idPrefix: 한 화면에 쓰기 칸이 두 개일 때 — 새 피드백 + 고치기 — 글 칸 id가 겹치지 않게)
+export function rubricForm(meta, idPrefix = 'note') {
   return `
     <section class="rubric" aria-label="${RUBRIC_TITLE}">
       <div class="rubric-head">
@@ -105,8 +106,8 @@ export function rubricForm(meta) {
       <p class="hint tiny">동그라미를 한 번 더 누르면 체크가 지워져요.</p>
       <table class="rubric-notes">
         ${NOTES.map(([k, title, sub]) => `
-          <tr><th scope="row"><label for="note-${k}">${title}${sub ? `<small>(${sub})</small>` : ''}</label></th>
-            <td><textarea id="note-${k}" name="${k}" rows="3" placeholder="하고 싶은 말을 마음껏 적어 주세요 (글자 수 제한 없음)"></textarea></td></tr>`).join('')}
+          <tr><th scope="row"><label for="${idPrefix}-${k}">${title}${sub ? `<small>(${sub})</small>` : ''}</label></th>
+            <td><textarea id="${idPrefix}-${k}" name="${k}" rows="3" placeholder="하고 싶은 말을 마음껏 적어 주세요 (글자 수 제한 없음)"></textarea></td></tr>`).join('')}
       </table>
     </section>`;
 }
